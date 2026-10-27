@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/routes.dart';
 import '../../core/widgets/primary_button.dart';
+import '../../core/widgets/report_issue_button.dart';
 import '../../data/repositories/content_repository.dart';
 import '../../data/repositories/progress_repository.dart';
 import '../../models/aptitude_test.dart';
@@ -71,7 +72,12 @@ class _SkipTestScreenState extends State<SkipTestScreen> {
     final isLast = _questionIndex == test.questions.length - 1;
 
     return Scaffold(
-      appBar: AppBar(title: Text('Skip test: ${widget.args.levelName}')),
+      appBar: AppBar(
+        title: Text('Skip test: ${widget.args.levelName}'),
+        actions: [
+          ReportIssueButton(contentId: '${widget.args.levelId}_skiptest_q$_questionIndex'),
+        ],
+      ),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),

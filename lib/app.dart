@@ -5,16 +5,20 @@ import 'core/constants/routes.dart';
 import 'core/theme/app_theme.dart';
 import 'data/cached_content_repository.dart';
 import 'data/fake/fake_auth_repository.dart';
+import 'data/fake/fake_content_report_repository.dart';
 import 'data/fake/fake_content_repository.dart';
 import 'data/fake/fake_progress_repository.dart';
 import 'data/firebase/firebase_auth_repository.dart';
+import 'data/firebase/firestore_content_report_repository.dart';
 import 'data/firebase/firestore_content_repository.dart';
 import 'data/firebase/firestore_progress_repository.dart';
 import 'data/local/local_download_repository.dart';
 import 'data/repositories/auth_repository.dart';
+import 'data/repositories/content_report_repository.dart';
 import 'data/repositories/content_repository.dart';
 import 'data/repositories/download_repository.dart';
 import 'data/repositories/progress_repository.dart';
+import 'providers/appearance_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/downloads_provider.dart';
 import 'providers/leaderboard_provider.dart';
@@ -55,6 +59,10 @@ class LearnAtesoApp extends StatelessWidget {
               ? FirestoreProgressRepository(context.read<ContentRepository>())
               : FakeProgressRepository(),
         ),
+        Provider<ContentReportRepository>(
+          create: (_) =>
+              useFirebase ? FirestoreContentReportRepository() : FakeContentReportRepository(),
+        ),
         ChangeNotifierProvider(
           create: (context) => AuthProvider(context.read<AuthRepository>()),
         ),
@@ -82,13 +90,26 @@ class LearnAtesoApp extends StatelessWidget {
             context.read<DownloadRepository>(),
           ),
         ),
+        ChangeNotifierProvider(create: (_) => AppearanceProvider()),
       ],
-      child: MaterialApp(
-        title: 'Learn Ateso',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        initialRoute: Routes.onboarding,
-        onGenerateRoute: AppRouter.onGenerateRoute,
+      child: Consumer<AppearanceProvider>(
+        builder: (context, appearance, _) {
+          return MaterialApp(
+            title: 'Learn Ateso',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(
+              font: appearance.font,
+              fontScale: appearance.fontScale,
+            ),
+            darkTheme: AppTheme.dark(
+              font: appearance.font,
+              fontScale: appearance.fontScale,
+            ),
+            themeMode: appearance.themeMode,
+            initialRoute: Routes.onboarding,
+            onGenerateRoute: AppRouter.onGenerateRoute,
+          );
+        },
       ),
     );
   }

@@ -15,7 +15,7 @@ class OnboardingScreen extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.translate, size: 96, color: Theme.of(context).colorScheme.primary),
+              Image.asset('assets/branding/logo_symbol.png', width: 120, height: 120),
               const SizedBox(height: 24),
               Text(
                 'Learn Ateso',

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
+
 /// Deterministic (icon, color, structure label) per level order, cycling so
 /// it scales to any number of levels without hardcoding per-level-name
 /// logic. Used both for the puzzle "themed image" (SRS 3.3) and for the
@@ -13,22 +15,24 @@ class LevelTheme {
   final String structureLabel;
 }
 
+// Brand-palette accent cycle (not Material defaults) so level variety stays
+// on-brand across themes — see product spec section 4.
 const _palette = [
   LevelTheme(
     puzzleIcon: Icons.waving_hand,
-    color: Colors.green,
+    color: AppPalette.forestGreen,
     structureIcon: Icons.cottage,
     structureLabel: 'Hut',
   ),
   LevelTheme(
     puzzleIcon: Icons.storefront,
-    color: Colors.orange,
+    color: AppPalette.terracotta,
     structureIcon: Icons.park,
     structureLabel: 'Tree',
   ),
   LevelTheme(
     puzzleIcon: Icons.local_hospital,
-    color: Colors.blue,
+    color: AppPalette.sunshineGold,
     structureIcon: Icons.water_drop,
     structureLabel: 'Well',
   ),

@@ -72,14 +72,28 @@ class AuthProvider extends ChangeNotifier {
     required String email,
     required String password,
   }) {
-    return _run(() => _repository.upgradeGuestToFullAccount(
-          name: name,
-          email: email,
-          password: password,
-        ));
+    // Unlike signUp/logIn (a genuine new sign-in, which Firebase always
+    // reports through authStateChanges), linking a credential onto an
+    // existing anonymous user does not reliably re-fire authStateChanges —
+    // same uid, same underlying FirebaseAuth user instance. Apply the
+    // returned (now non-guest) user directly so guest gates (Profile,
+    // Downloads, ...) unlock immediately instead of only after a restart.
+    return _run(() async {
+      _user = await _repository.upgradeGuestToFullAccount(
+        name: name,
+        email: email,
+        password: password,
+      );
+    });
   }
 
   Future<void> signOut() => _repository.signOut();
+
+  Future<bool> changeAvatar(String avatarId) {
+    return _run(() async {
+      _user = await _repository.updateAvatar(avatarId);
+    });
+  }
 
   @override
   void dispose() {

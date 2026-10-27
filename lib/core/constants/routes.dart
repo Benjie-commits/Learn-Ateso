@@ -17,4 +17,7 @@ class Routes {
   static const village = '/village';
   static const quests = '/quests';
   static const wordMatchGame = '/word-match-game';
+  static const missedQuestionsPractice = '/missed-questions-practice';
+  static const flashcardPractice = '/flashcard-practice';
+  static const helpSupport = '/help-support';
 }

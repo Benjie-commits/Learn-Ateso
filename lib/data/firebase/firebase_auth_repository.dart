@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb_auth;
 
+import '../../core/username_validation.dart';
 import '../../models/app_user.dart';
 import '../repositories/auth_repository.dart';
 import 'firestore_paths.dart';
@@ -33,6 +34,7 @@ class FirebaseAuthRepository implements AuthRepository {
       name: snapshot.data()?['name'] as String? ?? user.displayName ?? '',
       email: snapshot.data()?['email'] as String? ?? user.email ?? '',
       isGuest: isGuest,
+      avatarId: snapshot.data()?['avatarId'] as String? ?? defaultAvatarId,
     );
   }
 
@@ -61,6 +63,7 @@ class FirebaseAuthRepository implements AuthRepository {
       'name': 'Guest',
       'email': '',
       'isGuest': true,
+      'avatarId': defaultAvatarId,
       'createdAt': FieldValue.serverTimestamp(),
     });
     return _mapUser(user, isGuest: true);
@@ -82,6 +85,7 @@ class FirebaseAuthRepository implements AuthRepository {
       'name': name,
       'email': email,
       'isGuest': false,
+      'avatarId': defaultAvatarId,
       'createdAt': FieldValue.serverTimestamp(),
     });
     return AppUser(id: user.uid, name: name, email: email, isGuest: false);
@@ -120,9 +124,22 @@ class FirebaseAuthRepository implements AuthRepository {
       'email': email,
       'isGuest': false,
     }, SetOptions(merge: true));
-    return AppUser(id: user.uid, name: name, email: email, isGuest: false);
+    // Re-hydrate rather than constructing a fresh AppUser: preserves the
+    // avatar the guest may have already picked (merge:true above only
+    // touches name/email/isGuest).
+    return _hydrateUser(user);
   }
 
   @override
   Future<void> signOut() => _auth.signOut();
+
+  @override
+  Future<AppUser> updateAvatar(String avatarId) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('No signed-in user');
+    }
+    await _userDoc(user.uid).set({'avatarId': avatarId}, SetOptions(merge: true));
+    return _hydrateUser(user);
+  }
 }

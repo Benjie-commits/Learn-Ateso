@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/repositories/content_repository.dart';
 import '../data/repositories/progress_repository.dart';
+import '../models/lesson.dart';
 import '../models/level.dart';
 import '../models/level_progress.dart';
 
@@ -39,12 +40,19 @@ class LevelListProvider extends ChangeNotifier {
   final List<StreamSubscription<LevelProgress>> _subscriptions = [];
   final Map<String, LevelProgress> _progressByLevel = {};
   final Map<String, int> _lessonCountByLevel = {};
+  final Map<String, List<Lesson>> _lessonsByLevel = {};
 
   List<Level> _levels = [];
   bool _isLoading = true;
   String? _userId;
 
   bool get isLoading => _isLoading;
+
+  /// All lessons for every loaded level, keyed by level ID. Populated once
+  /// during [loadForUser] (the same fetch that already existed just to
+  /// count lessons per level) and reused by unit-grouped views so they don't
+  /// need to re-fetch per level — see `features/lesson_list/unit_lesson_grouping.dart`.
+  Map<String, List<Lesson>> get lessonsByLevel => _lessonsByLevel;
 
   List<LevelViewModel> get levelViewModels {
     return _levels.map((level) {
@@ -69,6 +77,7 @@ class LevelListProvider extends ChangeNotifier {
     for (final level in _levels) {
       final lessons = await _contentRepository.getLessonsForLevel(level.id);
       _lessonCountByLevel[level.id] = lessons.length;
+      _lessonsByLevel[level.id] = lessons;
     }
 
     for (final sub in _subscriptions) {

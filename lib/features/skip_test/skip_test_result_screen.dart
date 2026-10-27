@@ -11,6 +11,7 @@ class SkipTestResultScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Skip test result')),
       body: SafeArea(
@@ -22,7 +23,7 @@ class SkipTestResultScreen extends StatelessWidget {
               Icon(
                 args.passed ? Icons.lock_open : Icons.lock_outline,
                 size: 72,
-                color: args.passed ? Colors.green : Colors.red,
+                color: args.passed ? colorScheme.primary : colorScheme.error,
               ),
               const SizedBox(height: 16),
               Text(

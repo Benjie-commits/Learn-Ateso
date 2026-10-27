@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/widgets/primary_button.dart';
 import '../../data/repositories/content_repository.dart';
@@ -8,6 +9,8 @@ import '../../models/vocabulary_item.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/level_list_provider.dart';
 import 'word_match_game_logic.dart';
+
+const _uuid = Uuid();
 
 /// Gameplay screen for the Word Match mini-game. Vocabulary is drawn from
 /// lessons in levels the player already has unlocked (via
@@ -27,6 +30,7 @@ class _WordMatchGameScreenState extends State<WordMatchGameScreen> {
   List<VocabularyItem> _pool = [];
   WordMatchGame? _game;
   WordMatchRound? _activeRound;
+  String? _attemptId;
 
   String? _selectedOption;
   bool? _wasCorrect;
@@ -63,6 +67,7 @@ class _WordMatchGameScreenState extends State<WordMatchGameScreen> {
     final game = WordMatchGame(pool: _pool);
     _game = game;
     _activeRound = game.currentRound;
+    _attemptId = _uuid.v4();
     _selectedOption = null;
     _wasCorrect = null;
     _status = game.rounds.isEmpty ? _Status.notEnoughVocabulary : _Status.playing;
@@ -105,6 +110,7 @@ class _WordMatchGameScreenState extends State<WordMatchGameScreen> {
             userId: user.id,
             userName: user.name,
             pointsEarned: game.pointsEarned,
+            transactionId: _attemptId!,
           );
     }
 
@@ -234,14 +240,15 @@ class _OptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     Color? color;
     Widget? trailing;
     if (revealResult && isCorrectAnswer) {
-      color = Colors.green.withValues(alpha: 0.2);
-      trailing = const Icon(Icons.check_circle, color: Colors.green);
+      color = colorScheme.primary.withValues(alpha: 0.2);
+      trailing = Icon(Icons.check_circle, color: colorScheme.primary);
     } else if (revealResult && isSelected) {
-      color = Colors.red.withValues(alpha: 0.2);
-      trailing = const Icon(Icons.cancel, color: Colors.red);
+      color = colorScheme.error.withValues(alpha: 0.2);
+      trailing = Icon(Icons.cancel, color: colorScheme.error);
     }
 
     return Card(
@@ -272,7 +279,7 @@ class _ResultsView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.emoji_events_outlined, size: 72, color: Colors.amber),
+          Icon(Icons.emoji_events_outlined, size: 72, color: Theme.of(context).colorScheme.secondary),
           const SizedBox(height: 16),
           Text('Score: ${game.score}/${game.rounds.length}',
               style: Theme.of(context).textTheme.headlineSmall),

@@ -65,7 +65,10 @@ class _GuestUpgradeScreenState extends State<GuestUpgradeScreen> {
                 ),
                 if (auth.errorMessage != null) ...[
                   const SizedBox(height: 12),
-                  Text(auth.errorMessage!, style: const TextStyle(color: Colors.red)),
+                  Text(
+                    auth.errorMessage!,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
                 ],
                 const SizedBox(height: 24),
                 PrimaryButton(

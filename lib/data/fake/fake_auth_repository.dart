@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:uuid/uuid.dart';
 
+import '../../core/username_validation.dart';
 import '../../models/app_user.dart';
 import '../repositories/auth_repository.dart';
 
@@ -17,6 +18,23 @@ class FakeAuthRepository implements AuthRepository {
   final StreamController<AppUser?> _controller;
   final Map<String, String> _passwordsByEmail = {};
   final Map<String, AppUser> _usersByEmail = {};
+  // Lowercased username -> uid, for case-insensitive uniqueness.
+  final Map<String, String> _uidByUsername = {};
+
+  void _claimUsername(String username, String uid) {
+    final shapeError = validateUsernameShape(username);
+    if (shapeError != null) throw StateError(shapeError);
+    final key = username.toLowerCase();
+    final holder = _uidByUsername[key];
+    if (holder != null && holder != uid) {
+      throw StateError('That username is already taken');
+    }
+    _uidByUsername[key] = uid;
+  }
+
+  void _releaseUsername(String username) {
+    _uidByUsername.remove(username.toLowerCase());
+  }
 
   AppUser? _currentUser;
 
@@ -52,7 +70,9 @@ class FakeAuthRepository implements AuthRepository {
     if (_usersByEmail.containsKey(email)) {
       throw StateError('An account already exists for $email');
     }
-    final user = AppUser(id: _uuid.v4(), name: name, email: email, isGuest: false);
+    final id = _uuid.v4();
+    _claimUsername(name, id);
+    final user = AppUser(id: id, name: name, email: email, isGuest: false);
     _usersByEmail[email] = user;
     _passwordsByEmail[email] = password;
     _setCurrentUser(user);
@@ -79,6 +99,7 @@ class FakeAuthRepository implements AuthRepository {
     if (guest == null || !guest.isGuest) {
       throw StateError('No guest session to upgrade');
     }
+    _claimUsername(name, guest.id);
     // Same id preserved across the upgrade, mirroring Firebase's
     // linkWithCredential behavior of keeping the anonymous UID.
     final upgraded = AppUser(id: guest.id, name: name, email: email, isGuest: false);
@@ -91,5 +112,35 @@ class FakeAuthRepository implements AuthRepository {
   @override
   Future<void> signOut() async {
     _setCurrentUser(null);
+  }
+
+  @override
+  Future<AppUser> updateAvatar(String avatarId) async {
+    final current = _currentUser;
+    if (current == null) {
+      throw StateError('No signed-in user');
+    }
+    final updated = current.copyWith(avatarId: avatarId);
+    if (_usersByEmail.containsKey(current.email)) {
+      _usersByEmail[current.email] = updated;
+    }
+    _setCurrentUser(updated);
+    return updated;
+  }
+
+  @override
+  Future<AppUser> changeUsername(String newUsername) async {
+    final current = _currentUser;
+    if (current == null) {
+      throw StateError('No signed-in user');
+    }
+    _claimUsername(newUsername, current.id);
+    _releaseUsername(current.name);
+    final updated = current.copyWith(name: newUsername);
+    if (_usersByEmail.containsKey(current.email)) {
+      _usersByEmail[current.email] = updated;
+    }
+    _setCurrentUser(updated);
+    return updated;
   }
 }

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/routes.dart';
 import '../../core/widgets/primary_button.dart';
+import '../../core/widgets/report_issue_button.dart';
 import '../../providers/lesson_session_provider.dart';
 import '../../routing/route_args.dart';
 import 'widgets/quiz_option_tile.dart';
@@ -32,7 +33,12 @@ class _QuizScreenState extends State<QuizScreen> {
     final isLastQuestion = _questionIndex == quiz.length - 1;
 
     return Scaffold(
-      appBar: AppBar(title: Text('Quiz (${_questionIndex + 1}/${quiz.length})')),
+      appBar: AppBar(
+        title: Text('Quiz (${_questionIndex + 1}/${quiz.length})'),
+        actions: [
+          ReportIssueButton(contentId: '${widget.args.lessonId}_q$_questionIndex'),
+        ],
+      ),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),

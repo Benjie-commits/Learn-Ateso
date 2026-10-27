@@ -23,11 +23,11 @@ class QuizOptionTile extends StatelessWidget {
     Color? color;
     Widget? trailing;
     if (revealResult && isCorrectAnswer) {
-      color = Colors.green.withValues(alpha: 0.2);
-      trailing = const Icon(Icons.check_circle, color: Colors.green);
+      color = colorScheme.primary.withValues(alpha: 0.2);
+      trailing = Icon(Icons.check_circle, color: colorScheme.primary);
     } else if (revealResult && selected) {
-      color = Colors.red.withValues(alpha: 0.2);
-      trailing = const Icon(Icons.cancel, color: Colors.red);
+      color = colorScheme.error.withValues(alpha: 0.2);
+      trailing = Icon(Icons.cancel, color: colorScheme.error);
     } else if (selected) {
       color = colorScheme.primaryContainer;
     }

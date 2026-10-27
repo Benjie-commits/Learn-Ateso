@@ -93,7 +93,9 @@ class _SentenceBuildingScreenState extends State<SentenceBuildingScreen> {
                   child: Text(
                     _isCorrect! ? 'Correct!' : 'Not quite — try again.',
                     style: TextStyle(
-                      color: _isCorrect! ? Colors.green : Colors.red,
+                      color: _isCorrect!
+                          ? Theme.of(context).colorScheme.primary
+                          : Theme.of(context).colorScheme.error,
                       fontWeight: FontWeight.bold,
                     ),
                   ),

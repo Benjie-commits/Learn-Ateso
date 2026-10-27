@@ -104,7 +104,10 @@ class _ConversationPracticeScreenState extends State<ConversationPracticeScreen>
                     if (_feedback != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(_feedback!, style: const TextStyle(color: Colors.red)),
+                        child: Text(
+                          _feedback!,
+                          style: TextStyle(color: Theme.of(context).colorScheme.error),
+                        ),
                       ),
                   ],
                 ),

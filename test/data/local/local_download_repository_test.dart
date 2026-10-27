@@ -77,4 +77,25 @@ void main() {
     expect(await repo.getCachedLessons('level_1'), isNull);
     expect(await repo.getCachedLessonContent('lesson_1_1'), isNull);
   });
+
+  test('getDownloadedSizeBytes is null before download and a real size after', () async {
+    final repo = LocalDownloadRepository();
+
+    expect(await repo.getDownloadedSizeBytes('level_1'), isNull);
+
+    await repo.downloadLevel(level: level, lessons: lessons, contentByLessonId: {'lesson_1_1': content});
+    final size = await repo.getDownloadedSizeBytes('level_1');
+
+    expect(size, isNotNull);
+    expect(size, greaterThan(0));
+  });
+
+  test('removeDownload clears the recorded size', () async {
+    final repo = LocalDownloadRepository();
+    await repo.downloadLevel(level: level, lessons: lessons, contentByLessonId: {'lesson_1_1': content});
+
+    await repo.removeDownload('level_1');
+
+    expect(await repo.getDownloadedSizeBytes('level_1'), isNull);
+  });
 }

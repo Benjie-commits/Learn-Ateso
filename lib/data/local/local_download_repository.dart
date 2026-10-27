@@ -12,6 +12,7 @@ class LocalDownloadRepository implements DownloadRepository {
 
   String _lessonsKey(String levelId) => 'download_lessons_$levelId';
   String _contentKey(String lessonId) => 'download_content_$lessonId';
+  String _sizeKey(String levelId) => 'download_size_$levelId';
 
   @override
   Future<Set<String>> getDownloadedLevelIds() async {
@@ -27,14 +28,30 @@ class LocalDownloadRepository implements DownloadRepository {
   }) async {
     final prefs = await SharedPreferences.getInstance();
 
-    await prefs.setString(
-      _lessonsKey(level.id),
-      jsonEncode(lessons.map((l) => {'id': l.id, ...l.toMap()}).toList()),
-    );
-    for (final entry in contentByLessonId.entries) {
-      await prefs.setString(_contentKey(entry.key), jsonEncode(entry.value.toMap()));
+    final lessonsJson = jsonEncode(lessons.map((l) => {'id': l.id, ...l.toMap()}).toList());
+    var totalBytes = utf8.encode(lessonsJson).length;
+
+    try {
+      await prefs.setString(_lessonsKey(level.id), lessonsJson);
+      for (final entry in contentByLessonId.entries) {
+        final contentJson = jsonEncode(entry.value.toMap());
+        totalBytes += utf8.encode(contentJson).length;
+        await prefs.setString(_contentKey(entry.key), contentJson);
+      }
+    } catch (_) {
+      // Clean up whatever partial state was written rather than leaving an
+      // incomplete download that getCachedLessons/getCachedLessonContent
+      // could serve as if it were real (spec section 17: failed downloads
+      // must not be marked as downloaded, and incomplete temp data must be
+      // cleaned up).
+      await prefs.remove(_lessonsKey(level.id));
+      for (final lesson in lessons) {
+        await prefs.remove(_contentKey(lesson.id));
+      }
+      rethrow;
     }
 
+    await prefs.setInt(_sizeKey(level.id), totalBytes);
     final levelIds = (prefs.getStringList(_levelIdsKey) ?? const []).toSet()..add(level.id);
     await prefs.setStringList(_levelIdsKey, levelIds.toList());
   }
@@ -50,6 +67,7 @@ class LocalDownloadRepository implements DownloadRepository {
       }
     }
     await prefs.remove(_lessonsKey(levelId));
+    await prefs.remove(_sizeKey(levelId));
 
     final levelIds = (prefs.getStringList(_levelIdsKey) ?? const []).toSet()..remove(levelId);
     await prefs.setStringList(_levelIdsKey, levelIds.toList());
@@ -72,5 +90,11 @@ class LocalDownloadRepository implements DownloadRepository {
     final raw = prefs.getString(_contentKey(lessonId));
     if (raw == null) return null;
     return LessonContent.fromMap(lessonId, Map<String, dynamic>.from(jsonDecode(raw) as Map));
+  }
+
+  @override
+  Future<int?> getDownloadedSizeBytes(String levelId) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_sizeKey(levelId));
   }
 }

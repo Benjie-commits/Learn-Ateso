@@ -47,5 +47,20 @@ void main() {
         throwsStateError,
       );
     });
+
+    test('updateAvatar changes the current user\'s avatar', () async {
+      final repo = FakeAuthRepository();
+      await repo.signInAnonymously();
+
+      final updated = await repo.updateAvatar('leaf');
+
+      expect(updated.avatarId, 'leaf');
+      expect(repo.currentUser?.avatarId, 'leaf');
+    });
+
+    test('updateAvatar throws when there is no signed-in user', () async {
+      final repo = FakeAuthRepository();
+      expect(() => repo.updateAvatar('leaf'), throwsStateError);
+    });
   });
 }

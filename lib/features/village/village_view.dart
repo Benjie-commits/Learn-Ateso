@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/avatars.dart';
 import '../../core/constants/routes.dart';
+import '../../models/app_user.dart';
 import '../../models/leaderboard_entry.dart';
+import '../../models/user_progress.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/leaderboard_provider.dart';
 import '../../providers/level_list_provider.dart';
 import '../../providers/progress_provider.dart';
 import '../../providers/quests_provider.dart';
 import 'village_theme.dart';
+import 'widgets/avatar_picker.dart';
 
 /// Decay is derived live from UserProgress.lastActive rather than stored as
 /// its own Firestore field (a deliberate simplification vs. the domain
@@ -24,23 +28,23 @@ class _Decay {
   final bool overgrown;
 }
 
-_Decay _decayFor(int daysSinceActive) {
+_Decay _decayFor(int daysSinceActive, ColorScheme colorScheme) {
   if (daysSinceActive >= 7) {
-    return const _Decay(
+    return _Decay(
       0.35,
       'Your village has become overgrown from inactivity. Complete a lesson to restore it!',
-      Colors.brown,
+      colorScheme.tertiary,
       overgrown: true,
     );
   }
   if (daysSinceActive >= 3) {
-    return const _Decay(
+    return _Decay(
       0.65,
       'Your village is starting to fade — come back and keep learning!',
-      Colors.amber,
+      colorScheme.secondary,
     );
   }
-  return const _Decay(1.0, 'Your village is thriving!', Colors.green);
+  return _Decay(1.0, 'Your village is thriving!', colorScheme.primary);
 }
 
 class VillageView extends StatelessWidget {
@@ -51,7 +55,8 @@ class VillageView extends StatelessWidget {
     final levelProvider = context.watch<LevelListProvider>();
     final progress = context.watch<ProgressProvider>().progress;
     final leaderboard = context.watch<LeaderboardProvider>().entries;
-    final currentUserId = context.watch<AuthProvider>().user?.id;
+    final user = context.watch<AuthProvider>().user;
+    final currentUserId = user?.id;
     final quests = context.watch<QuestsProvider>().quests;
     final completedQuests = quests.where((q) => q.completed).length;
 
@@ -59,20 +64,22 @@ class VillageView extends StatelessWidget {
       ..sort((a, b) => a.level.order.compareTo(b.level.order));
 
     final daysSinceActive = DateTime.now().difference(progress.lastActive).inDays;
-    final decay = _decayFor(daysSinceActive);
+    final decay = _decayFor(daysSinceActive, Theme.of(context).colorScheme);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (user != null) _IdentityHeader(user: user, progress: progress),
+          const SizedBox(height: 24),
           Text('Your Village', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 4),
           Row(
             children: [
-              if (decay.overgrown) const Padding(
-                padding: EdgeInsets.only(right: 6),
-                child: Icon(Icons.eco, size: 18, color: Colors.brown),
+              if (decay.overgrown) Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: Icon(Icons.eco, size: 18, color: decay.color),
               ),
               Expanded(
                 child: Text(decay.message, style: TextStyle(color: decay.color)),
@@ -179,6 +186,73 @@ class _LeaderboardRow extends StatelessWidget {
           Text('${entry.points} pts', style: style),
         ],
       ),
+    );
+  }
+}
+
+class _IdentityHeader extends StatelessWidget {
+  const _IdentityHeader({required this.user, required this.progress});
+
+  final AppUser user;
+  final UserProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final avatar = avatarById(user.avatarId);
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Row(
+      children: [
+        GestureDetector(
+          onTap: () => showAvatarPicker(context),
+          child: Stack(
+            children: [
+              CircleAvatar(
+                radius: 34,
+                backgroundColor: avatar.color.withValues(alpha: 0.18),
+                child: Icon(avatar.icon, color: avatar.color, size: 32),
+              ),
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: colorScheme.secondary,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 2),
+                  ),
+                  child: Icon(Icons.edit, size: 12, color: colorScheme.onSecondary),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                user.isGuest ? 'Guest' : user.name,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Icon(Icons.local_fire_department, size: 18, color: colorScheme.tertiary),
+                  const SizedBox(width: 4),
+                  Text('${progress.streakDays} day streak'),
+                  const SizedBox(width: 16),
+                  Icon(Icons.star, size: 18, color: colorScheme.secondary),
+                  const SizedBox(width: 4),
+                  Text('${progress.points} pts'),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

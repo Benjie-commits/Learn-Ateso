@@ -6,12 +6,24 @@ class LevelProgress {
     required this.unlocked,
     required this.completedLessonIds,
     required this.revealedPuzzlePositions,
+    this.bestScorePercentByLesson = const {},
   });
 
   final String levelId;
   final bool unlocked;
+
+  /// A lesson ID only ever enters this set on a *passing* attempt (score
+  /// >= 80%, see `ProgressRepository.recordLessonCompletion`), and is never
+  /// removed by a later lower-scoring replay — "a replay with a lower score
+  /// must never revoke an earlier pass" (product spec section 8).
   final Set<String> completedLessonIds;
   final Set<int> revealedPuzzlePositions;
+
+  /// Best quiz score (0-100) achieved per lesson across every attempt,
+  /// including failing ones — kept separate from `completedLessonIds` so a
+  /// learner's best score is visible even before they've passed, and a
+  /// later worse replay never lowers it.
+  final Map<String, int> bestScorePercentByLesson;
 
   static LevelProgress empty(String levelId, {bool unlocked = false}) {
     return LevelProgress(
@@ -19,6 +31,7 @@ class LevelProgress {
       unlocked: unlocked,
       completedLessonIds: const {},
       revealedPuzzlePositions: const {},
+      bestScorePercentByLesson: const {},
     );
   }
 
@@ -26,6 +39,7 @@ class LevelProgress {
     bool? unlocked,
     Set<String>? completedLessonIds,
     Set<int>? revealedPuzzlePositions,
+    Map<String, int>? bestScorePercentByLesson,
   }) {
     return LevelProgress(
       levelId: levelId,
@@ -33,6 +47,8 @@ class LevelProgress {
       completedLessonIds: completedLessonIds ?? this.completedLessonIds,
       revealedPuzzlePositions:
           revealedPuzzlePositions ?? this.revealedPuzzlePositions,
+      bestScorePercentByLesson:
+          bestScorePercentByLesson ?? this.bestScorePercentByLesson,
     );
   }
 
@@ -46,6 +62,11 @@ class LevelProgress {
       revealedPuzzlePositions:
           ((map['revealedPuzzlePositions'] as List?)?.cast<int>() ?? const [])
               .toSet(),
+      bestScorePercentByLesson:
+          (map['bestScorePercentByLesson'] as Map?)?.map(
+                (key, value) => MapEntry(key as String, value as int),
+              ) ??
+              const {},
     );
   }
 
@@ -54,6 +75,7 @@ class LevelProgress {
       'unlocked': unlocked,
       'completedLessonIds': completedLessonIds.toList(),
       'revealedPuzzlePositions': revealedPuzzlePositions.toList(),
+      'bestScorePercentByLesson': bestScorePercentByLesson,
     };
   }
 }

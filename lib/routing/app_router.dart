@@ -9,9 +9,12 @@ import '../features/games/word_match_game_screen.dart';
 import '../features/grammar_notes/grammar_notes_screen.dart';
 import '../features/guest_upgrade/guest_upgrade_screen.dart';
 import '../features/home/home_shell.dart';
+import '../features/hub/help_support_screen.dart';
 import '../features/lesson_complete/lesson_complete_screen.dart';
+import '../features/lesson_detail/flashcard_practice_screen.dart';
 import '../features/lesson_detail/lesson_detail_screen.dart';
 import '../features/quests/quests_screen.dart';
+import '../features/quiz/missed_questions_practice_screen.dart';
 import '../features/quiz/quiz_screen.dart';
 import '../features/sentence_building/sentence_building_screen.dart';
 import '../features/skip_test/skip_test_result_screen.dart';
@@ -64,6 +67,14 @@ class AppRouter {
         return MaterialPageRoute(builder: (_) => const QuestsScreen());
       case Routes.wordMatchGame:
         return MaterialPageRoute(builder: (_) => const WordMatchGameScreen());
+      case Routes.missedQuestionsPractice:
+        final args = settings.arguments as MissedQuestionsPracticeArgs;
+        return MaterialPageRoute(builder: (_) => MissedQuestionsPracticeScreen(args: args));
+      case Routes.flashcardPractice:
+        final args = settings.arguments as FlashcardPracticeArgs;
+        return MaterialPageRoute(builder: (_) => FlashcardPracticeScreen(args: args));
+      case Routes.helpSupport:
+        return MaterialPageRoute(builder: (_) => const HelpSupportScreen());
       default:
         return MaterialPageRoute(
           builder: (_) => Scaffold(

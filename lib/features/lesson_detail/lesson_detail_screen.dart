@@ -40,6 +40,30 @@ class _LessonDetailScreenState extends State<LessonDetailScreen> {
           : SafeArea(
               child: Column(
                 children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${content.vocabulary.length} new words in this lesson.',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.style_outlined),
+                          label: const Text('Flashcards'),
+                          onPressed: () => Navigator.of(context).pushNamed(
+                            Routes.flashcardPractice,
+                            arguments: FlashcardPracticeArgs(
+                              vocabulary: content.vocabulary,
+                              lessonTitle: widget.args.lessonTitle,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   Expanded(
                     child: ListView(
                       padding: const EdgeInsets.all(16),

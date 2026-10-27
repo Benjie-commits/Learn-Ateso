@@ -54,5 +54,15 @@ void main() {
         throwsStateError,
       );
     });
+
+    test('updateAvatar writes avatarId to the users/{uid} doc', () async {
+      final user = await repo.signInAnonymously();
+
+      final updated = await repo.updateAvatar('leaf');
+
+      expect(updated.avatarId, 'leaf');
+      final doc = await firestore.collection('users').doc(user.id).get();
+      expect(doc.data()?['avatarId'], 'leaf');
+    });
   });
 }

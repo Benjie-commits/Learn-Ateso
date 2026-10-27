@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../features/quests/quest_templates.dart';
 import '../../models/leaderboard_entry.dart';
 import '../../models/lesson.dart';
+import '../../models/lesson_completion_result.dart';
 import '../../models/level_progress.dart';
 import '../../models/user_progress.dart';
 import '../../models/weekly_quest.dart';
@@ -14,6 +15,8 @@ class FakeProgressRepository implements ProgressRepository {
   final Map<String, LeaderboardEntry> _leaderboardEntries = {};
   final Map<String, List<WeeklyQuest>> _quests = {};
   final Map<String, Map<String, LevelProgress>> _levelProgress = {};
+  final Map<String, LessonCompletionResult> _lessonTransactions = {};
+  final Set<String> _miniGameTransactions = {};
   final Map<String, StreamController<UserProgress>> _progressControllers = {};
   final Map<String, StreamController<LevelProgress>> _levelControllers = {};
   final Map<String, StreamController<List<WeeklyQuest>>> _questControllers = {};
@@ -116,30 +119,44 @@ class FakeProgressRepository implements ProgressRepository {
   }
 
   @override
-  Future<LevelProgress> recordLessonCompletion({
+  Future<LessonCompletionResult> recordLessonCompletion({
     required String userId,
     required String userName,
     required String lessonId,
     required String levelId,
-    required int quizScore,
+    required int correctCount,
+    required int totalCount,
+    required String transactionId,
   }) async {
+    final existing = _lessonTransactions[transactionId];
+    if (existing != null) return existing;
+
     final lessons = SeedData.lessonsByLevel[levelId] ?? const <Lesson>[];
     final lessonIndex = lessons.indexWhere((l) => l.id == lessonId);
+    final passed = totalCount == 0 || (correctCount / totalCount) >= passingScoreRatio;
+    final scorePercent = totalCount == 0 ? 100 : ((correctCount * 100) / totalCount).round();
 
     var levelProgress = _getOrInitLevelProgress(userId, levelId);
-    final updatedCompleted = {...levelProgress.completedLessonIds, lessonId};
-    final updatedPieces = {
-      ...levelProgress.revealedPuzzlePositions,
-      if (lessonIndex >= 0) lessonIndex,
-    };
+    final updatedBestScores = {...levelProgress.bestScorePercentByLesson};
+    final existingBest = updatedBestScores[lessonId] ?? 0;
+    if (scorePercent > existingBest) updatedBestScores[lessonId] = scorePercent;
+
+    final alreadyPassed = levelProgress.completedLessonIds.contains(lessonId);
+    final updatedCompleted = passed
+        ? {...levelProgress.completedLessonIds, lessonId}
+        : levelProgress.completedLessonIds;
+    final updatedPieces = passed
+        ? {...levelProgress.revealedPuzzlePositions, if (lessonIndex >= 0) lessonIndex}
+        : levelProgress.revealedPuzzlePositions;
     levelProgress = levelProgress.copyWith(
       completedLessonIds: updatedCompleted,
       revealedPuzzlePositions: updatedPieces,
+      bestScorePercentByLesson: updatedBestScores,
     );
     _emitLevelProgress(userId, levelProgress);
 
-    // Auto-unlock the next level once every lesson in this one is complete.
-    if (updatedCompleted.length >= lessons.length) {
+    // Auto-unlock the next level once every lesson in this one is passed.
+    if (passed && updatedCompleted.length >= lessons.length) {
       final levels = [...SeedData.levels]..sort((a, b) => a.order.compareTo(b.order));
       final currentIndex = levels.indexWhere((l) => l.id == levelId);
       if (currentIndex >= 0 && currentIndex + 1 < levels.length) {
@@ -151,19 +168,30 @@ class FakeProgressRepository implements ProgressRepository {
       }
     }
 
+    // Streak: attempting a lesson qualifies the day, pass or fail. A user
+    // with no prior recorded progress is always a new day — UserProgress.empty()
+    // defaults lastActive to "now" (so the Village decay view reads as
+    // freshly-active before any real activity exists), which would
+    // otherwise make a diff-from-lastActive check read ~0h and silently
+    // skip crediting the very first day.
+    final hadPriorProgress = _progress.containsKey(userId);
     final current = _getOrInitProgress(userId);
     final lastActive = current.lastActive;
     final now = DateTime.now();
-    final isNewDay = now.difference(lastActive).inHours >= 20;
+    final isNewDay = !hadPriorProgress || now.difference(lastActive).inHours >= 20;
     final streak = isNewDay ? current.streakDays + 1 : current.streakDays;
-    final lessonPoints = 10 + quizScore;
 
+    // Points, puzzle/level unlocks, and quest progress only happen on a
+    // pass, and only once per lesson (a repeat pass still earns points per
+    // spec, but shouldn't double-count lessonsCompleted-quest progress).
+    final lessonPoints = passed ? lessonPassPoints : 0;
     final quests = _getOrRegenerateQuests(userId);
     var bonusPoints = 0;
     final updatedQuests = quests.map((quest) {
       if (quest.completed) return quest;
       final newProgress = switch (quest.type) {
-        QuestType.lessonsCompleted => quest.progressValue + 1,
+        QuestType.lessonsCompleted =>
+          quest.progressValue + (passed && !alreadyPassed ? 1 : 0),
         QuestType.pointsEarned => quest.progressValue + lessonPoints,
         QuestType.streakMaintained => streak,
       };
@@ -182,7 +210,15 @@ class FakeProgressRepository implements ProgressRepository {
         LeaderboardEntry(userId: userId, name: userName, points: points);
     _emitLeaderboard();
 
-    return levelProgress;
+    final result = LessonCompletionResult(
+      levelProgress: levelProgress,
+      passed: passed,
+      correctCount: correctCount,
+      totalCount: totalCount,
+      pointsAwarded: lessonPoints,
+    );
+    _lessonTransactions[transactionId] = result;
+    return result;
   }
 
   @override
@@ -202,7 +238,10 @@ class FakeProgressRepository implements ProgressRepository {
     required String userId,
     required String userName,
     required int pointsEarned,
+    required String transactionId,
   }) async {
+    if (!_miniGameTransactions.add(transactionId)) return;
+
     final quests = _getOrRegenerateQuests(userId);
     var bonusPoints = 0;
     final updatedQuests = quests.map((quest) {

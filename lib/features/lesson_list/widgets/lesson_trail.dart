@@ -1,0 +1,282 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../../../core/constants/routes.dart';
+import '../../../routing/route_args.dart';
+import '../unit_lesson_grouping.dart';
+
+enum _NodeState { completed, current, available, locked }
+
+/// An original vertical "learning trail": lesson nodes connected by a line,
+/// alternating medallion/diamond shapes, ending in a unit-completion
+/// milestone badge. Deliberately not a winding horizontal path with
+/// identical green circles — see the product spec's instruction not to
+/// reproduce that layout. All state (completed/current/available/locked)
+/// comes from the same `LessonRow` data already used by the plain list
+/// view it replaces (`unit_lesson_grouping.dart`); this widget is pure
+/// presentation.
+class LessonTrail extends StatelessWidget {
+  const LessonTrail({super.key, required this.rows});
+
+  final List<LessonRow> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final currentIndex = rows.indexWhere((r) => !r.completed && !r.locked);
+    final allComplete = rows.every((r) => r.completed);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < rows.length; i++)
+            _TrailNodeRow(
+              row: rows[i],
+              state: _stateFor(rows[i], i == currentIndex),
+              diamond: i.isOdd,
+              showConnectorAbove: i > 0,
+              connectorFilled: i > 0 && rows[i - 1].completed,
+            ),
+          _MilestoneRow(
+            allComplete: allComplete,
+            showConnectorAbove: rows.isNotEmpty,
+            connectorFilled: rows.isNotEmpty && rows.last.completed,
+          ),
+        ],
+      ),
+    );
+  }
+
+  _NodeState _stateFor(LessonRow row, bool isCurrent) {
+    if (row.locked) return _NodeState.locked;
+    if (row.completed) return _NodeState.completed;
+    if (isCurrent) return _NodeState.current;
+    return _NodeState.available;
+  }
+}
+
+class _TrailNodeRow extends StatelessWidget {
+  const _TrailNodeRow({
+    required this.row,
+    required this.state,
+    required this.diamond,
+    required this.showConnectorAbove,
+    required this.connectorFilled,
+  });
+
+  final LessonRow row;
+  final _NodeState state;
+  final bool diamond;
+  final bool showConnectorAbove;
+  final bool connectorFilled;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final locked = state == _NodeState.locked;
+
+    return InkWell(
+      onTap: locked
+          ? null
+          : () => Navigator.of(context).pushNamed(
+                Routes.lessonDetail,
+                arguments: LessonFlowArgs(
+                  lessonId: row.lesson.id,
+                  levelId: row.lesson.levelId,
+                  lessonTitle: row.lesson.title,
+                ),
+              ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 72,
+              child: Column(
+                children: [
+                  _Connector(filled: connectorFilled, visible: showConnectorAbove),
+                  _TrailNode(state: state, diamond: diamond),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      row.lesson.title,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            color: locked ? colorScheme.onSurface.withValues(alpha: 0.5) : null,
+                            fontWeight: state == _NodeState.current ? FontWeight.bold : null,
+                          ),
+                    ),
+                    Text(
+                      switch (state) {
+                        _NodeState.completed => 'Completed · tap to replay',
+                        _NodeState.current => 'Up next · ${row.levelName}',
+                        _NodeState.available => row.levelName,
+                        _NodeState.locked => 'Locked · finish the previous lesson',
+                      },
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurface.withValues(alpha: locked ? 0.5 : 0.7),
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Connector extends StatelessWidget {
+  const _Connector({required this.filled, required this.visible});
+
+  final bool filled;
+  final bool visible;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!visible) return const SizedBox(height: 10);
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 3,
+      height: 18,
+      decoration: BoxDecoration(
+        color: filled ? colorScheme.primary : colorScheme.outline.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+  }
+}
+
+class _TrailNode extends StatelessWidget {
+  const _TrailNode({required this.state, required this.diamond});
+
+  final _NodeState state;
+  final bool diamond;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isCurrent = state == _NodeState.current;
+    final size = isCurrent ? 60.0 : 52.0;
+
+    late final Color fill;
+    late final Color iconColor;
+    late final IconData icon;
+    Border? border;
+
+    switch (state) {
+      case _NodeState.completed:
+        fill = colorScheme.primary;
+        iconColor = colorScheme.onPrimary;
+        icon = Icons.check;
+      case _NodeState.current:
+        fill = colorScheme.secondary;
+        iconColor = colorScheme.onSecondary;
+        icon = Icons.play_arrow_rounded;
+        border = Border.all(color: colorScheme.primary, width: 3);
+      case _NodeState.available:
+        fill = colorScheme.surface;
+        iconColor = colorScheme.primary;
+        icon = Icons.play_arrow_rounded;
+        border = Border.all(color: colorScheme.primary.withValues(alpha: 0.6), width: 2);
+      case _NodeState.locked:
+        fill = colorScheme.outline.withValues(alpha: 0.15);
+        iconColor = colorScheme.onSurface.withValues(alpha: 0.4);
+        icon = Icons.lock_outline;
+    }
+
+    final content = Icon(icon, color: iconColor, size: isCurrent ? 28 : 24);
+
+    final shape = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: fill,
+        border: border,
+        shape: diamond ? BoxShape.rectangle : BoxShape.circle,
+        borderRadius: diamond ? BorderRadius.circular(12) : null,
+        boxShadow: isCurrent
+            ? [BoxShadow(color: colorScheme.secondary.withValues(alpha: 0.5), blurRadius: 10, spreadRadius: 1)]
+            : null,
+      ),
+      child: diamond
+          ? Transform.rotate(angle: -math.pi / 4, child: Center(child: content))
+          : Center(child: content),
+    );
+
+    return Semantics(
+      label: switch (state) {
+        _NodeState.completed => 'Lesson completed, tap to replay',
+        _NodeState.current => 'Next lesson to do',
+        _NodeState.available => 'Lesson available',
+        _NodeState.locked => 'Lesson locked',
+      },
+      child: diamond ? Transform.rotate(angle: math.pi / 4, child: shape) : shape,
+    );
+  }
+}
+
+class _MilestoneRow extends StatelessWidget {
+  const _MilestoneRow({
+    required this.allComplete,
+    required this.showConnectorAbove,
+    required this.connectorFilled,
+  });
+
+  final bool allComplete;
+  final bool showConnectorAbove;
+  final bool connectorFilled;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72,
+            child: Column(
+              children: [
+                _Connector(filled: connectorFilled, visible: showConnectorAbove),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: allComplete ? colorScheme.tertiary : colorScheme.outline.withValues(alpha: 0.15),
+                  ),
+                  child: Icon(
+                    Icons.military_tech_outlined,
+                    color: allComplete ? colorScheme.onTertiary : colorScheme.onSurface.withValues(alpha: 0.4),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              allComplete ? 'Unit complete!' : 'Unit complete',
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: allComplete ? null : colorScheme.onSurface.withValues(alpha: 0.5),
+                  ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../features/quests/quest_templates.dart';
 import '../../models/leaderboard_entry.dart';
+import '../../models/lesson_completion_result.dart';
 import '../../models/level_progress.dart';
 import '../../models/user_progress.dart';
 import '../../models/weekly_quest.dart';
@@ -24,6 +25,9 @@ class FirestoreProgressRepository implements ProgressRepository {
 
   CollectionReference<Map<String, dynamic>> _questsCollection(String userId) =>
       _firestore.collection(FirestorePaths.quests(userId));
+
+  DocumentReference<Map<String, dynamic>> _transactionDoc(String userId, String transactionId) =>
+      _firestore.collection(FirestorePaths.rewardTransactions(userId)).doc(transactionId);
 
   @override
   Stream<UserProgress> watchProgress(String userId) {
@@ -86,13 +90,44 @@ class FirestoreProgressRepository implements ProgressRepository {
   }
 
   @override
-  Future<LevelProgress> recordLessonCompletion({
+  Future<LessonCompletionResult> recordLessonCompletion({
     required String userId,
     required String userName,
     required String lessonId,
     required String levelId,
-    required int quizScore,
+    required int correctCount,
+    required int totalCount,
+    required String transactionId,
   }) async {
+    // Idempotency guard (spec section 10): a retried call with the same
+    // transactionId must not re-apply points/streak/quest progress a
+    // second time. This is a practical check-then-act guard (read the
+    // marker, and only write it after the mutation below succeeds) rather
+    // than a single atomic Firestore transaction spanning every document
+    // touched here (level progress, next level, user progress, quests,
+    // leaderboard) — safe for this app's actual retry pattern (one client
+    // retrying its own failed call sequentially), not for concurrent
+    // parallel retries of the same transactionId.
+    final transactionDoc = _transactionDoc(userId, transactionId);
+    final existingTransaction = await transactionDoc.get();
+    if (existingTransaction.data() != null) {
+      final data = existingTransaction.data()!;
+      final levelSnapshot = await _levelProgressDoc(userId, levelId).get();
+      final levelProgress = levelSnapshot.data() != null
+          ? LevelProgress.fromMap(levelId, levelSnapshot.data()!)
+          : LevelProgress.empty(levelId);
+      return LessonCompletionResult(
+        levelProgress: levelProgress,
+        passed: data['passed'] as bool,
+        correctCount: data['correctCount'] as int,
+        totalCount: data['totalCount'] as int,
+        pointsAwarded: data['pointsAwarded'] as int,
+      );
+    }
+
+    final passed = totalCount == 0 || (correctCount / totalCount) >= passingScoreRatio;
+    final scorePercent = totalCount == 0 ? 100 : ((correctCount * 100) / totalCount).round();
+
     final lessons = await _contentRepository.getLessonsForLevel(levelId);
     final lessonIndex = lessons.indexWhere((l) => l.id == lessonId);
 
@@ -102,19 +137,25 @@ class FirestoreProgressRepository implements ProgressRepository {
         ? LevelProgress.fromMap(levelId, existingSnapshot.data()!)
         : LevelProgress.empty(levelId, unlocked: true);
 
-    final updatedCompleted = {...existing.completedLessonIds, lessonId};
-    final updatedPieces = {
-      ...existing.revealedPuzzlePositions,
-      if (lessonIndex >= 0) lessonIndex,
-    };
+    final updatedBestScores = {...existing.bestScorePercentByLesson};
+    final existingBest = updatedBestScores[lessonId] ?? 0;
+    if (scorePercent > existingBest) updatedBestScores[lessonId] = scorePercent;
+
+    final alreadyPassed = existing.completedLessonIds.contains(lessonId);
+    final updatedCompleted =
+        passed ? {...existing.completedLessonIds, lessonId} : existing.completedLessonIds;
+    final updatedPieces = passed
+        ? {...existing.revealedPuzzlePositions, if (lessonIndex >= 0) lessonIndex}
+        : existing.revealedPuzzlePositions;
     final updated = existing.copyWith(
       unlocked: true,
       completedLessonIds: updatedCompleted,
       revealedPuzzlePositions: updatedPieces,
+      bestScorePercentByLesson: updatedBestScores,
     );
     await levelDoc.set(updated.toMap());
 
-    if (updatedCompleted.length >= lessons.length) {
+    if (passed && updatedCompleted.length >= lessons.length) {
       final levels = await _contentRepository.getLevels();
       final currentIndex = levels.indexWhere((l) => l.id == levelId);
       if (currentIndex >= 0 && currentIndex + 1 < levels.length) {
@@ -133,20 +174,24 @@ class FirestoreProgressRepository implements ProgressRepository {
 
     final progressDoc = _progressDoc(userId);
     final progressSnapshot = await progressDoc.get();
-    final current = progressSnapshot.data() != null
-        ? UserProgress.fromMap(progressSnapshot.data()!)
-        : UserProgress.empty();
+    final hadPriorProgress = progressSnapshot.data() != null;
+    final current =
+        hadPriorProgress ? UserProgress.fromMap(progressSnapshot.data()!) : UserProgress.empty();
     final now = DateTime.now();
-    final isNewDay = now.difference(current.lastActive).inHours >= 20;
+    // A user with no prior recorded progress is always a new day — see the
+    // matching note in FakeProgressRepository for why this can't just be a
+    // diff-from-lastActive check.
+    final isNewDay = !hadPriorProgress || now.difference(current.lastActive).inHours >= 20;
     final streak = isNewDay ? current.streakDays + 1 : current.streakDays;
-    final lessonPoints = 10 + quizScore;
+    final lessonPoints = passed ? lessonPassPoints : 0;
 
     final quests = await _getOrRegenerateQuests(userId);
     var bonusPoints = 0;
     final updatedQuests = quests.map((quest) {
       if (quest.completed) return quest;
       final newProgress = switch (quest.type) {
-        QuestType.lessonsCompleted => quest.progressValue + 1,
+        QuestType.lessonsCompleted =>
+          quest.progressValue + (passed && !alreadyPassed ? 1 : 0),
         QuestType.pointsEarned => quest.progressValue + lessonPoints,
         QuestType.streakMaintained => streak,
       };
@@ -175,7 +220,23 @@ class FirestoreProgressRepository implements ProgressRepository {
         .doc(userId)
         .set(LeaderboardEntry(userId: userId, name: userName, points: newPoints).toMap());
 
-    return updated;
+    await transactionDoc.set({
+      'passed': passed,
+      'correctCount': correctCount,
+      'totalCount': totalCount,
+      'pointsAwarded': lessonPoints,
+      'lessonId': lessonId,
+      'levelId': levelId,
+      'appliedAt': FieldValue.serverTimestamp(),
+    });
+
+    return LessonCompletionResult(
+      levelProgress: updated,
+      passed: passed,
+      correctCount: correctCount,
+      totalCount: totalCount,
+      pointsAwarded: lessonPoints,
+    );
   }
 
   @override
@@ -199,7 +260,11 @@ class FirestoreProgressRepository implements ProgressRepository {
     required String userId,
     required String userName,
     required int pointsEarned,
+    required String transactionId,
   }) async {
+    final transactionDoc = _transactionDoc(userId, transactionId);
+    if ((await transactionDoc.get()).data() != null) return;
+
     final quests = await _getOrRegenerateQuests(userId);
     var bonusPoints = 0;
     final updatedQuests = quests.map((quest) {
@@ -226,5 +291,10 @@ class FirestoreProgressRepository implements ProgressRepository {
         .collection(FirestorePaths.leaderboard)
         .doc(userId)
         .set(LeaderboardEntry(userId: userId, name: userName, points: newPoints).toMap());
+
+    await transactionDoc.set({
+      'pointsEarned': pointsEarned,
+      'appliedAt': FieldValue.serverTimestamp(),
+    });
   }
 }

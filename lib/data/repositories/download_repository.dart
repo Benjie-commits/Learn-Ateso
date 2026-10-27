@@ -24,4 +24,10 @@ abstract class DownloadRepository {
 
   /// Null if this lesson's content hasn't been downloaded.
   Future<LessonContent?> getCachedLessonContent(String lessonId);
+
+  /// Estimated on-device size in bytes for a downloaded level, recorded at
+  /// download time. Null if this level hasn't been downloaded. Spec section
+  /// 17: "use actual known file sizes wherever available" — this is the
+  /// real encoded size of what was written, not a guess.
+  Future<int?> getDownloadedSizeBytes(String levelId);
 }

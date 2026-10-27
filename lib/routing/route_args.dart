@@ -1,3 +1,6 @@
+import '../models/quiz_question.dart';
+import '../models/vocabulary_item.dart';
+
 class LessonFlowArgs {
   const LessonFlowArgs({
     required this.lessonId,
@@ -31,4 +34,22 @@ class SkipTestResultArgs {
   final bool passed;
   final int correctCount;
   final int totalCount;
+}
+
+/// Unscored practice (spec section 10: "Practise missed questions" and the
+/// separate flashcard-only mode) — carries the questions/items directly
+/// rather than IDs, since these are derived from an in-memory lesson
+/// session, not independently fetchable by index.
+class MissedQuestionsPracticeArgs {
+  const MissedQuestionsPracticeArgs({required this.questions, required this.lessonTitle});
+
+  final List<QuizQuestion> questions;
+  final String lessonTitle;
+}
+
+class FlashcardPracticeArgs {
+  const FlashcardPracticeArgs({required this.vocabulary, required this.lessonTitle});
+
+  final List<VocabularyItem> vocabulary;
+  final String lessonTitle;
 }

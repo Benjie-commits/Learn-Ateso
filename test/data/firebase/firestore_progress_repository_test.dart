@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:learn_ateso/data/firebase/firestore_content_repository.dart';
 import 'package:learn_ateso/data/firebase/firestore_progress_repository.dart';
 import 'package:learn_ateso/data/firebase/firestore_paths.dart';
+import 'package:learn_ateso/data/repositories/progress_repository.dart';
 import 'package:learn_ateso/features/quests/quest_templates.dart';
 import 'package:learn_ateso/models/weekly_quest.dart';
 
@@ -46,20 +47,67 @@ void main() {
       expect(level2.unlocked, isFalse);
     });
 
-    test('completing a lesson reveals a puzzle piece and awards points', () async {
+    test('a passing attempt reveals a puzzle piece and awards points', () async {
       final result = await progressRepo.recordLessonCompletion(
         userId: userId,
         userName: 'Ann',
         lessonId: 'lesson_1_1',
         levelId: 'level_1',
-        quizScore: 2,
+        correctCount: 2,
+        totalCount: 2,
+        transactionId: 't1',
       );
 
-      expect(result.completedLessonIds, contains('lesson_1_1'));
-      expect(result.revealedPuzzlePositions, isNotEmpty);
+      expect(result.passed, isTrue);
+      expect(result.levelProgress.completedLessonIds, contains('lesson_1_1'));
+      expect(result.levelProgress.revealedPuzzlePositions, isNotEmpty);
 
       final progress = await progressRepo.watchProgress(userId).first;
       expect(progress.points, greaterThan(0));
+    });
+
+    test('a failing attempt (<80%) does not complete the lesson or award points', () async {
+      final result = await progressRepo.recordLessonCompletion(
+        userId: userId,
+        userName: 'Ann',
+        lessonId: 'lesson_1_1',
+        levelId: 'level_1',
+        correctCount: 1,
+        totalCount: 2,
+        transactionId: 't1',
+      );
+
+      expect(result.passed, isFalse);
+      expect(result.pointsAwarded, 0);
+      expect(result.levelProgress.completedLessonIds, isNot(contains('lesson_1_1')));
+
+      final progress = await progressRepo.watchProgress(userId).first;
+      expect(progress.points, 0);
+    });
+
+    test('calling recordLessonCompletion again with the same transactionId is a no-op retry', () async {
+      final first = await progressRepo.recordLessonCompletion(
+        userId: userId,
+        userName: 'Ann',
+        lessonId: 'lesson_1_1',
+        levelId: 'level_1',
+        correctCount: 2,
+        totalCount: 2,
+        transactionId: 'retry-me',
+      );
+      final retried = await progressRepo.recordLessonCompletion(
+        userId: userId,
+        userName: 'Ann',
+        lessonId: 'lesson_1_1',
+        levelId: 'level_1',
+        correctCount: 2,
+        totalCount: 2,
+        transactionId: 'retry-me',
+      );
+
+      expect(retried.pointsAwarded, first.pointsAwarded);
+      final progress = await progressRepo.watchProgress(userId).first;
+      expect(progress.points, lessonPassPoints);
     });
 
     test('completing every lesson in a level auto-unlocks the next level', () async {
@@ -68,14 +116,18 @@ void main() {
         userName: 'Ann',
         lessonId: 'lesson_1_1',
         levelId: 'level_1',
-        quizScore: 2,
+        correctCount: 2,
+        totalCount: 2,
+        transactionId: 't1',
       );
       await progressRepo.recordLessonCompletion(
         userId: userId,
         userName: 'Ann',
         lessonId: 'lesson_1_2',
         levelId: 'level_1',
-        quizScore: 2,
+        correctCount: 2,
+        totalCount: 2,
+        transactionId: 't2',
       );
 
       final level2 = await progressRepo.watchLevelProgress(userId, 'level_2').first;
@@ -88,14 +140,27 @@ void main() {
         userName: 'Ann',
         lessonId: 'lesson_1_1',
         levelId: 'level_1',
-        quizScore: 1,
+        correctCount: 1,
+        totalCount: 1,
+        transactionId: 'u1-t1',
       );
       await progressRepo.recordLessonCompletion(
         userId: 'user-2',
         userName: 'Ben',
         lessonId: 'lesson_1_1',
         levelId: 'level_1',
-        quizScore: 5,
+        correctCount: 1,
+        totalCount: 1,
+        transactionId: 'u2-t1',
+      );
+      await progressRepo.recordLessonCompletion(
+        userId: 'user-2',
+        userName: 'Ben',
+        lessonId: 'lesson_1_2',
+        levelId: 'level_1',
+        correctCount: 1,
+        totalCount: 1,
+        transactionId: 'u2-t2',
       );
 
       final leaderboard = await progressRepo.watchLeaderboard().first;
@@ -121,7 +186,9 @@ void main() {
           userName: 'Ann',
           lessonId: 'quest_test_lesson_$i',
           levelId: 'level_1',
-          quizScore: 1,
+          correctCount: 1,
+          totalCount: 1,
+          transactionId: 'quest-$i',
         );
       }
 
@@ -131,7 +198,7 @@ void main() {
       expect(updatedLessonsQuest.progressValue, lessonsQuest.targetValue);
 
       final progress = await progressRepo.watchProgress(userId).first;
-      final lessonPointsOnly = lessonsQuest.targetValue * (10 + 1);
+      final lessonPointsOnly = lessonsQuest.targetValue * lessonPassPoints;
       expect(progress.points, greaterThanOrEqualTo(lessonPointsOnly + questCompletionBonus));
     });
 

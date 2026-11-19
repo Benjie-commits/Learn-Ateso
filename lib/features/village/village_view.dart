@@ -13,6 +13,7 @@ import '../../providers/progress_provider.dart';
 import '../../providers/quests_provider.dart';
 import 'village_theme.dart';
 import 'widgets/avatar_picker.dart';
+import 'widgets/username_editor.dart';
 
 /// Decay is derived live from UserProgress.lastActive rather than stored as
 /// its own Firestore field (a deliberate simplification vs. the domain
@@ -233,10 +234,20 @@ class _IdentityHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                user.isGuest ? 'Guest' : user.name,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+              if (user.isGuest)
+                Text('Guest', style: Theme.of(context).textTheme.titleLarge)
+              else
+                InkWell(
+                  onTap: () => showUsernameEditor(context, user.name),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(user.name, style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(width: 6),
+                      Icon(Icons.edit, size: 16, color: colorScheme.outline),
+                    ],
+                  ),
+                ),
               const SizedBox(height: 4),
               Row(
                 children: [

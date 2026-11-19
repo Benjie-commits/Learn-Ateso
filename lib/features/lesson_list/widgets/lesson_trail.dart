@@ -8,6 +8,12 @@ import '../unit_lesson_grouping.dart';
 
 enum _NodeState { completed, current, available, locked }
 
+void _showHint(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
+
 /// An original vertical "learning trail": lesson nodes connected by a line,
 /// alternating medallion/diamond shapes, ending in a unit-completion
 /// milestone badge. Deliberately not a winding horizontal path with
@@ -17,9 +23,26 @@ enum _NodeState { completed, current, available, locked }
 /// view it replaces (`unit_lesson_grouping.dart`); this widget is pure
 /// presentation.
 class LessonTrail extends StatelessWidget {
-  const LessonTrail({super.key, required this.rows});
+  const LessonTrail({
+    super.key,
+    required this.rows,
+    required this.unitId,
+    required this.unitTitle,
+    required this.reviewPassed,
+    this.nextUnitLabel,
+  });
 
   final List<LessonRow> rows;
+  final String unitId;
+  final String unitTitle;
+
+  /// e.g. "Unit 2 — Introducing yourself"; shown as a preview once every
+  /// lesson here is complete. Null for the last unit.
+  final String? nextUnitLabel;
+
+  /// Whether this unit's review has already been passed — see
+  /// `UnitProgress.reviewPassed`.
+  final bool reviewPassed;
 
   @override
   Widget build(BuildContext context) {
@@ -41,9 +64,32 @@ class LessonTrail extends StatelessWidget {
             ),
           _MilestoneRow(
             allComplete: allComplete,
+            reviewPassed: reviewPassed,
             showConnectorAbove: rows.isNotEmpty,
             connectorFilled: rows.isNotEmpty && rows.last.completed,
+            onTap: allComplete
+                ? () => Navigator.of(context).pushNamed(
+                      Routes.unitReview,
+                      arguments: UnitReviewArgs(unitId: unitId, unitTitle: unitTitle),
+                    )
+                : () => _showHint(context, 'Finish every lesson in this unit to unlock its review.'),
           ),
+          if (allComplete && nextUnitLabel != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12, left: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.flag_outlined, size: 20, color: Theme.of(context).colorScheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Coming up next: $nextUnitLabel',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -79,7 +125,10 @@ class _TrailNodeRow extends StatelessWidget {
 
     return InkWell(
       onTap: locked
-          ? null
+          ? () => _showHint(
+                context,
+                'Locked — pass the previous lesson (80% or more) to unlock "${row.lesson.title}".',
+              )
           : () => Navigator.of(context).pushNamed(
                 Routes.lessonDetail,
                 arguments: LessonFlowArgs(
@@ -98,7 +147,7 @@ class _TrailNodeRow extends StatelessWidget {
               child: Column(
                 children: [
                   _Connector(filled: connectorFilled, visible: showConnectorAbove),
-                  _TrailNode(state: state, diamond: diamond),
+                  _TrailNode(state: state, diamond: diamond, lessonTitle: row.lesson.title),
                 ],
               ),
             ),
@@ -160,10 +209,15 @@ class _Connector extends StatelessWidget {
 }
 
 class _TrailNode extends StatelessWidget {
-  const _TrailNode({required this.state, required this.diamond});
+  const _TrailNode({
+    required this.state,
+    required this.diamond,
+    required this.lessonTitle,
+  });
 
   final _NodeState state;
   final bool diamond;
+  final String lessonTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -218,11 +272,12 @@ class _TrailNode extends StatelessWidget {
 
     return Semantics(
       label: switch (state) {
-        _NodeState.completed => 'Lesson completed, tap to replay',
-        _NodeState.current => 'Next lesson to do',
-        _NodeState.available => 'Lesson available',
-        _NodeState.locked => 'Lesson locked',
+        _NodeState.completed => '$lessonTitle, completed, tap to replay',
+        _NodeState.current => '$lessonTitle, next lesson to do',
+        _NodeState.available => '$lessonTitle, available',
+        _NodeState.locked => '$lessonTitle, locked until the previous lesson is passed',
       },
+      excludeSemantics: true,
       child: diamond ? Transform.rotate(angle: math.pi / 4, child: shape) : shape,
     );
   }
@@ -231,51 +286,64 @@ class _TrailNode extends StatelessWidget {
 class _MilestoneRow extends StatelessWidget {
   const _MilestoneRow({
     required this.allComplete,
+    required this.reviewPassed,
     required this.showConnectorAbove,
     required this.connectorFilled,
+    required this.onTap,
   });
 
   final bool allComplete;
+  final bool reviewPassed;
   final bool showConnectorAbove;
   final bool connectorFilled;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 72,
-            child: Column(
-              children: [
-                _Connector(filled: connectorFilled, visible: showConnectorAbove),
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: allComplete ? colorScheme.tertiary : colorScheme.outline.withValues(alpha: 0.15),
+    final label = switch ((allComplete, reviewPassed)) {
+      (false, _) => 'Unit complete',
+      (true, true) => 'Unit review passed ✓ · tap to retake',
+      (true, false) => 'All lessons done · tap to take the unit review',
+    };
+
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 72,
+              child: Column(
+                children: [
+                  _Connector(filled: connectorFilled, visible: showConnectorAbove),
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: allComplete ? colorScheme.tertiary : colorScheme.outline.withValues(alpha: 0.15),
+                    ),
+                    child: Icon(
+                      reviewPassed ? Icons.military_tech : Icons.military_tech_outlined,
+                      color: allComplete ? colorScheme.onTertiary : colorScheme.onSurface.withValues(alpha: 0.4),
+                    ),
                   ),
-                  child: Icon(
-                    Icons.military_tech_outlined,
-                    color: allComplete ? colorScheme.onTertiary : colorScheme.onSurface.withValues(alpha: 0.4),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              allComplete ? 'Unit complete!' : 'Unit complete',
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: allComplete ? null : colorScheme.onSurface.withValues(alpha: 0.5),
-                  ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: allComplete ? null : colorScheme.onSurface.withValues(alpha: 0.5),
+                    ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

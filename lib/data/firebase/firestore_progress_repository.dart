@@ -1,9 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../features/quests/quest_templates.dart';
+import '../../models/last_attempt.dart';
 import '../../models/leaderboard_entry.dart';
 import '../../models/lesson_completion_result.dart';
 import '../../models/level_progress.dart';
+import '../../models/unit_progress.dart';
 import '../../models/user_progress.dart';
 import '../../models/weekly_quest.dart';
 import '../repositories/content_repository.dart';
@@ -22,6 +24,9 @@ class FirestoreProgressRepository implements ProgressRepository {
 
   DocumentReference<Map<String, dynamic>> _levelProgressDoc(String userId, String levelId) =>
       _firestore.collection(FirestorePaths.levelProgress(userId)).doc(levelId);
+
+  DocumentReference<Map<String, dynamic>> _unitProgressDoc(String userId, String unitId) =>
+      _firestore.collection(FirestorePaths.unitProgress(userId)).doc(unitId);
 
   CollectionReference<Map<String, dynamic>> _questsCollection(String userId) =>
       _firestore.collection(FirestorePaths.quests(userId));
@@ -86,6 +91,15 @@ class FirestoreProgressRepository implements ProgressRepository {
       final levels = await _contentRepository.getLevels();
       final level = levels.firstWhere((l) => l.id == levelId);
       return LevelProgress.empty(levelId, unlocked: level.order == 1);
+    });
+  }
+
+  @override
+  Stream<UnitProgress> watchUnitProgress(String userId, String unitId) {
+    return _unitProgressDoc(userId, unitId).snapshots().map((snapshot) {
+      final data = snapshot.data();
+      if (data == null) return UnitProgress.empty(unitId);
+      return UnitProgress.fromMap(unitId, data);
     });
   }
 
@@ -243,15 +257,87 @@ class FirestoreProgressRepository implements ProgressRepository {
   Future<LevelProgress> recordAptitudeTestResult({
     required String userId,
     required String levelId,
-    required bool passed,
+    required int correctCount,
+    required int totalCount,
+    required String transactionId,
   }) async {
+    final transactionDoc = _transactionDoc(userId, transactionId);
+    final existingTransaction = await transactionDoc.get();
+    if (existingTransaction.data() != null) {
+      final snapshot = await _levelProgressDoc(userId, levelId).get();
+      return snapshot.data() != null
+          ? LevelProgress.fromMap(levelId, snapshot.data()!)
+          : LevelProgress.empty(levelId);
+    }
+
+    final passed = totalCount == 0 || (correctCount / totalCount) >= passingScoreRatio;
     final levelDoc = _levelProgressDoc(userId, levelId);
     final snapshot = await levelDoc.get();
     final existing = snapshot.data() != null
         ? LevelProgress.fromMap(levelId, snapshot.data()!)
         : LevelProgress.empty(levelId);
-    final updated = existing.copyWith(unlocked: passed);
+    final updated = existing.copyWith(
+      unlocked: passed,
+      lastAttempt: LastAttempt(
+        correctCount: correctCount,
+        totalCount: totalCount,
+        passed: passed,
+        submittedAt: DateTime.now(),
+      ),
+    );
     await levelDoc.set(updated.toMap());
+    await transactionDoc.set({
+      'passed': passed,
+      'correctCount': correctCount,
+      'totalCount': totalCount,
+      'levelId': levelId,
+      'appliedAt': FieldValue.serverTimestamp(),
+    });
+    return updated;
+  }
+
+  @override
+  Future<UnitProgress> recordUnitReviewResult({
+    required String userId,
+    required String unitId,
+    required int correctCount,
+    required int totalCount,
+    required String transactionId,
+  }) async {
+    final transactionDoc = _transactionDoc(userId, transactionId);
+    final existingTransaction = await transactionDoc.get();
+    if (existingTransaction.data() != null) {
+      final snapshot = await _unitProgressDoc(userId, unitId).get();
+      return snapshot.data() != null
+          ? UnitProgress.fromMap(unitId, snapshot.data()!)
+          : UnitProgress.empty(unitId);
+    }
+
+    final passed = totalCount == 0 || (correctCount / totalCount) >= passingScoreRatio;
+    final scorePercent = totalCount == 0 ? 100 : ((correctCount * 100) / totalCount).round();
+    final unitDoc = _unitProgressDoc(userId, unitId);
+    final snapshot = await unitDoc.get();
+    final existing = snapshot.data() != null
+        ? UnitProgress.fromMap(unitId, snapshot.data()!)
+        : UnitProgress.empty(unitId);
+    final updated = existing.copyWith(
+      reviewPassed: existing.reviewPassed || passed,
+      bestScorePercent: scorePercent > existing.bestScorePercent ? scorePercent : existing.bestScorePercent,
+      lastAttempt: LastAttempt(
+        correctCount: correctCount,
+        totalCount: totalCount,
+        passed: passed,
+        submittedAt: DateTime.now(),
+      ),
+    );
+    await unitDoc.set(updated.toMap());
+    await transactionDoc.set({
+      'passed': passed,
+      'correctCount': correctCount,
+      'totalCount': totalCount,
+      'unitId': unitId,
+      'appliedAt': FieldValue.serverTimestamp(),
+    });
     return updated;
   }
 

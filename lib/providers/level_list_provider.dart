@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../data/fake/unit_mapping.dart';
 import '../data/repositories/content_repository.dart';
 import '../data/repositories/progress_repository.dart';
 import '../models/lesson.dart';
 import '../models/level.dart';
 import '../models/level_progress.dart';
+import '../models/unit_progress.dart';
 
 /// UI-facing view-model merging shared Level content with this user's
 /// LevelProgress. `locked` is derived here, not stored on Level itself —
@@ -38,7 +40,9 @@ class LevelListProvider extends ChangeNotifier {
   final ProgressRepository _progressRepository;
 
   final List<StreamSubscription<LevelProgress>> _subscriptions = [];
+  final List<StreamSubscription<UnitProgress>> _unitSubscriptions = [];
   final Map<String, LevelProgress> _progressByLevel = {};
+  final Map<String, UnitProgress> _progressByUnit = {};
   final Map<String, int> _lessonCountByLevel = {};
   final Map<String, List<Lesson>> _lessonsByLevel = {};
 
@@ -53,6 +57,10 @@ class LevelListProvider extends ChangeNotifier {
   /// count lessons per level) and reused by unit-grouped views so they don't
   /// need to re-fetch per level — see `features/lesson_list/unit_lesson_grouping.dart`.
   Map<String, List<Lesson>> get lessonsByLevel => _lessonsByLevel;
+
+  /// This user's progress against one curriculum Unit's review, or `null`
+  /// before the first stream event arrives for it.
+  UnitProgress? unitProgress(String unitId) => _progressByUnit[unitId];
 
   List<LevelViewModel> get levelViewModels {
     return _levels.map((level) {
@@ -95,6 +103,21 @@ class LevelListProvider extends ChangeNotifier {
       _subscriptions.add(sub);
     }
 
+    for (final sub in _unitSubscriptions) {
+      sub.cancel();
+    }
+    _unitSubscriptions.clear();
+
+    for (final unit in kCurriculumUnits) {
+      final sub = _progressRepository
+          .watchUnitProgress(userId, unit.id)
+          .listen((progress) {
+        _progressByUnit[unit.id] = progress;
+        notifyListeners();
+      });
+      _unitSubscriptions.add(sub);
+    }
+
     _isLoading = false;
     notifyListeners();
   }
@@ -102,6 +125,9 @@ class LevelListProvider extends ChangeNotifier {
   @override
   void dispose() {
     for (final sub in _subscriptions) {
+      sub.cancel();
+    }
+    for (final sub in _unitSubscriptions) {
       sub.cancel();
     }
     super.dispose();

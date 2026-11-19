@@ -54,6 +54,12 @@ class _NoRestreamAuthRepository implements AuthRepository {
     _user = _user!.copyWith(avatarId: avatarId);
     return _user!;
   }
+
+  @override
+  Future<AppUser> changeUsername(String newUsername) async {
+    _user = _user!.copyWith(name: newUsername);
+    return _user!;
+  }
 }
 
 void main() {

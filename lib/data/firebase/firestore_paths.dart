@@ -13,6 +13,9 @@ class FirestorePaths {
   static const leaderboard = 'leaderboard';
   static String progressSummary(String userId) => 'users/$userId/progress/summary';
   static String levelProgress(String userId) => 'users/$userId/levelProgress';
+
+  /// Per-user Unit review progress (Stage 3 of the redesign roadmap).
+  static String unitProgress(String userId) => 'users/$userId/unitProgress';
   static String quests(String userId) => 'users/$userId/quests';
   static const contentReports = 'contentReports';
 

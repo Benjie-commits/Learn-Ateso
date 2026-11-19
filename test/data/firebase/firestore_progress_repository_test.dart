@@ -206,7 +206,9 @@ void main() {
       final result = await progressRepo.recordAptitudeTestResult(
         userId: userId,
         levelId: 'level_2',
-        passed: true,
+        correctCount: 8,
+        totalCount: 10,
+        transactionId: 't1',
       );
 
       expect(result.unlocked, isTrue);
@@ -217,10 +219,74 @@ void main() {
       final result = await progressRepo.recordAptitudeTestResult(
         userId: userId,
         levelId: 'level_2',
-        passed: false,
+        correctCount: 3,
+        totalCount: 10,
+        transactionId: 't1',
       );
 
       expect(result.unlocked, isFalse);
+    });
+
+    test('recordAptitudeTestResult is idempotent for a repeated transactionId', () async {
+      final first = await progressRepo.recordAptitudeTestResult(
+        userId: userId,
+        levelId: 'level_2',
+        correctCount: 8,
+        totalCount: 10,
+        transactionId: 't1',
+      );
+      final second = await progressRepo.recordAptitudeTestResult(
+        userId: userId,
+        levelId: 'level_2',
+        correctCount: 0,
+        totalCount: 10,
+        transactionId: 't1',
+      );
+
+      expect(second.unlocked, first.unlocked);
+      expect(second.lastAttempt!.correctCount, 8);
+    });
+
+    test('recordUnitReviewResult passes/fails against passingScoreRatio and is idempotent',
+        () async {
+      final result = await progressRepo.recordUnitReviewResult(
+        userId: userId,
+        unitId: 'unit_1',
+        correctCount: 9,
+        totalCount: 10,
+        transactionId: 'u1',
+      );
+      expect(result.reviewPassed, isTrue);
+      expect(result.bestScorePercent, 90);
+
+      final retried = await progressRepo.recordUnitReviewResult(
+        userId: userId,
+        unitId: 'unit_1',
+        correctCount: 0,
+        totalCount: 10,
+        transactionId: 'u1',
+      );
+      expect(retried.bestScorePercent, 90);
+    });
+
+    test('a later lower-scoring unit review retake never revokes an earlier pass', () async {
+      await progressRepo.recordUnitReviewResult(
+        userId: userId,
+        unitId: 'unit_1',
+        correctCount: 9,
+        totalCount: 10,
+        transactionId: 'u1',
+      );
+      final retake = await progressRepo.recordUnitReviewResult(
+        userId: userId,
+        unitId: 'unit_1',
+        correctCount: 2,
+        totalCount: 10,
+        transactionId: 'u2',
+      );
+
+      expect(retake.reviewPassed, isTrue);
+      expect(retake.bestScorePercent, 90);
     });
   });
 }

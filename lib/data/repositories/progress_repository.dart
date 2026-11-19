@@ -1,6 +1,7 @@
 import '../../models/leaderboard_entry.dart';
 import '../../models/lesson_completion_result.dart';
 import '../../models/level_progress.dart';
+import '../../models/unit_progress.dart';
 import '../../models/user_progress.dart';
 import '../../models/weekly_quest.dart';
 
@@ -53,12 +54,36 @@ abstract class ProgressRepository {
     required String transactionId,
   });
 
-  /// Records the result of a level's aptitude/skip test. On pass, the level
-  /// is fully unlocked; on fail, it stays locked.
+  /// Records one attempt at a level's aptitude/placement test. Graded
+  /// against the same [passingScoreRatio] as lessons and unit reviews (not
+  /// a separate raw-count threshold). On pass, the level is fully unlocked;
+  /// on fail, it stays locked. Idempotent via [transactionId], same
+  /// guarantee as [recordLessonCompletion]. The submission is kept as a
+  /// snapshot (`LevelProgress.lastAttempt`) even though only `unlocked`
+  /// gates progression.
   Future<LevelProgress> recordAptitudeTestResult({
     required String userId,
     required String levelId,
-    required bool passed,
+    required int correctCount,
+    required int totalCount,
+    required String transactionId,
+  });
+
+  /// This user's progress against one curriculum Unit's review (Stage 3 of
+  /// the redesign roadmap — see models/unit.dart and models/unit_progress.dart).
+  Stream<UnitProgress> watchUnitProgress(String userId, String unitId);
+
+  /// Records one attempt at a unit review, assembled from that unit's own
+  /// lessons (see `features/unit_review/unit_review_builder.dart`) rather
+  /// than separately authored content. Graded against [passingScoreRatio];
+  /// a later lower-scoring retake never revokes an earlier pass (best score
+  /// is kept separately). Idempotent via [transactionId].
+  Future<UnitProgress> recordUnitReviewResult({
+    required String userId,
+    required String unitId,
+    required int correctCount,
+    required int totalCount,
+    required String transactionId,
   });
 
   /// Records points earned from a standalone mini-game (e.g. Word Match).

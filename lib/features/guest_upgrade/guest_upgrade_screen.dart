@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/username_validation.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../providers/auth_provider.dart';
 
@@ -45,8 +46,11 @@ class _GuestUpgradeScreenState extends State<GuestUpgradeScreen> {
                 const SizedBox(height: 24),
                 TextFormField(
                   controller: _nameController,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                  validator: (v) => (v == null || v.isEmpty) ? 'Enter your name' : null,
+                  decoration: const InputDecoration(
+                    labelText: 'Username',
+                    helperText: '3-20 characters: letters, numbers, underscores',
+                  ),
+                  validator: (v) => validateUsernameShape(v ?? ''),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(

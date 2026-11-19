@@ -17,8 +17,11 @@ import '../features/quests/quests_screen.dart';
 import '../features/quiz/missed_questions_practice_screen.dart';
 import '../features/quiz/quiz_screen.dart';
 import '../features/sentence_building/sentence_building_screen.dart';
+import '../features/pathways/pathways_screen.dart';
 import '../features/skip_test/skip_test_result_screen.dart';
 import '../features/skip_test/skip_test_screen.dart';
+import '../features/unit_review/unit_review_result_screen.dart';
+import '../features/unit_review/unit_review_screen.dart';
 import '../features/village/village_screen.dart';
 import 'route_args.dart';
 
@@ -61,6 +64,14 @@ class AppRouter {
       case Routes.skipTestResult:
         final args = settings.arguments as SkipTestResultArgs;
         return MaterialPageRoute(builder: (_) => SkipTestResultScreen(args: args));
+      case Routes.unitReview:
+        final args = settings.arguments as UnitReviewArgs;
+        return MaterialPageRoute(builder: (_) => UnitReviewScreen(args: args));
+      case Routes.unitReviewResult:
+        final args = settings.arguments as UnitReviewResultArgs;
+        return MaterialPageRoute(builder: (_) => UnitReviewResultScreen(args: args));
+      case Routes.pathways:
+        return MaterialPageRoute(builder: (_) => const PathwaysScreen());
       case Routes.village:
         return MaterialPageRoute(builder: (_) => const VillageScreen());
       case Routes.quests:

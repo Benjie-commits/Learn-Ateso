@@ -13,6 +13,9 @@ class Routes {
   static const lessonComplete = '/lesson-complete';
   static const skipTest = '/skip-test';
   static const skipTestResult = '/skip-test-result';
+  static const unitReview = '/unit-review';
+  static const unitReviewResult = '/unit-review-result';
+  static const pathways = '/pathways';
   static const guestUpgrade = '/guest-upgrade';
   static const village = '/village';
   static const quests = '/quests';

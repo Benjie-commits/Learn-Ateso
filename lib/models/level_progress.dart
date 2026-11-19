@@ -1,3 +1,5 @@
+import 'last_attempt.dart';
+
 /// Per-user progress against one Level. This is where `unlocked` actually
 /// lives — see the note in level.dart on why it isn't a Level field.
 class LevelProgress {
@@ -7,10 +9,16 @@ class LevelProgress {
     required this.completedLessonIds,
     required this.revealedPuzzlePositions,
     this.bestScorePercentByLesson = const {},
+    this.lastAttempt,
   });
 
   final String levelId;
   final bool unlocked;
+
+  /// Snapshot of the most recent placement/skip test submission for this
+  /// level, kept even though `unlocked` is the only thing that actually
+  /// gates progression — "snapshot preservation" per the redesign spec.
+  final LastAttempt? lastAttempt;
 
   /// A lesson ID only ever enters this set on a *passing* attempt (score
   /// >= 80%, see `ProgressRepository.recordLessonCompletion`), and is never
@@ -40,6 +48,7 @@ class LevelProgress {
     Set<String>? completedLessonIds,
     Set<int>? revealedPuzzlePositions,
     Map<String, int>? bestScorePercentByLesson,
+    LastAttempt? lastAttempt,
   }) {
     return LevelProgress(
       levelId: levelId,
@@ -49,6 +58,7 @@ class LevelProgress {
           revealedPuzzlePositions ?? this.revealedPuzzlePositions,
       bestScorePercentByLesson:
           bestScorePercentByLesson ?? this.bestScorePercentByLesson,
+      lastAttempt: lastAttempt ?? this.lastAttempt,
     );
   }
 
@@ -67,6 +77,9 @@ class LevelProgress {
                 (key, value) => MapEntry(key as String, value as int),
               ) ??
               const {},
+      lastAttempt: map['lastAttempt'] != null
+          ? LastAttempt.fromMap(Map<String, dynamic>.from(map['lastAttempt'] as Map))
+          : null,
     );
   }
 
@@ -76,6 +89,7 @@ class LevelProgress {
       'completedLessonIds': completedLessonIds.toList(),
       'revealedPuzzlePositions': revealedPuzzlePositions.toList(),
       'bestScorePercentByLesson': bestScorePercentByLesson,
+      if (lastAttempt != null) 'lastAttempt': lastAttempt!.toMap(),
     };
   }
 }

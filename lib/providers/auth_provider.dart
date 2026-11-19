@@ -60,7 +60,15 @@ class AuthProvider extends ChangeNotifier {
     required String email,
     required String password,
   }) {
-    return _run(() => _repository.signUp(name: name, email: email, password: password));
+    // Same race as upgradeGuestToFullAccount below: the authStateChanges
+    // stream's Firestore hydration can fire before this sign-up's own
+    // users/{uid} doc write (name/avatarId/...) has landed, hydrating a
+    // blank name. Assign the repository's own return value (built from the
+    // name just passed in, not a re-read) directly instead of waiting on
+    // the stream to catch up.
+    return _run(() async {
+      _user = await _repository.signUp(name: name, email: email, password: password);
+    });
   }
 
   Future<bool> logIn({required String email, required String password}) {
@@ -92,6 +100,12 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> changeAvatar(String avatarId) {
     return _run(() async {
       _user = await _repository.updateAvatar(avatarId);
+    });
+  }
+
+  Future<bool> changeUsername(String newUsername) {
+    return _run(() async {
+      _user = await _repository.changeUsername(newUsername);
     });
   }
 

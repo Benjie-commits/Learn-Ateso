@@ -57,6 +57,16 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
+    // Case-insensitive username claims (spec section 12). Public read so
+    // availability can be checked during signup, before the new account
+    // even exists — the doc only ever holds a uid, not anything sensitive.
+    // A claim may only be written/released by the uid it names.
+    match /usernames/{usernameId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
     // Per-user data: only that user may read or write their own documents.
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
@@ -66,6 +76,11 @@ service cloud.firestore {
       }
 
       match /levelProgress/{document=**} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // Per-user Unit review progress (Stage 3 of the redesign roadmap).
+      match /unitProgress/{document=**} {
         allow read, write: if request.auth != null && request.auth.uid == userId;
       }
 

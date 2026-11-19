@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import '../../features/quests/quest_templates.dart';
+import '../../models/last_attempt.dart';
 import '../../models/leaderboard_entry.dart';
 import '../../models/lesson.dart';
 import '../../models/lesson_completion_result.dart';
 import '../../models/level_progress.dart';
+import '../../models/unit_progress.dart';
 import '../../models/user_progress.dart';
 import '../../models/weekly_quest.dart';
 import '../repositories/progress_repository.dart';
@@ -15,15 +17,30 @@ class FakeProgressRepository implements ProgressRepository {
   final Map<String, LeaderboardEntry> _leaderboardEntries = {};
   final Map<String, List<WeeklyQuest>> _quests = {};
   final Map<String, Map<String, LevelProgress>> _levelProgress = {};
+  final Map<String, Map<String, UnitProgress>> _unitProgress = {};
   final Map<String, LessonCompletionResult> _lessonTransactions = {};
+  final Map<String, LevelProgress> _aptitudeTransactions = {};
+  final Map<String, UnitProgress> _unitReviewTransactions = {};
   final Set<String> _miniGameTransactions = {};
   final Map<String, StreamController<UserProgress>> _progressControllers = {};
   final Map<String, StreamController<LevelProgress>> _levelControllers = {};
+  final Map<String, StreamController<UnitProgress>> _unitControllers = {};
   final Map<String, StreamController<List<WeeklyQuest>>> _questControllers = {};
   StreamController<List<LeaderboardEntry>>? _leaderboardController;
   int _leaderboardLimit = 20;
 
   String _levelKey(String userId, String levelId) => '$userId:$levelId';
+  String _unitKey(String userId, String unitId) => '$userId:$unitId';
+
+  UnitProgress _getOrInitUnitProgress(String userId, String unitId) {
+    final byUnit = _unitProgress.putIfAbsent(userId, () => {});
+    return byUnit.putIfAbsent(unitId, () => UnitProgress.empty(unitId));
+  }
+
+  void _emitUnitProgress(String userId, UnitProgress progress) {
+    _unitProgress.putIfAbsent(userId, () => {})[progress.unitId] = progress;
+    _unitControllers[_unitKey(userId, progress.unitId)]?.add(progress);
+  }
 
   UserProgress _getOrInitProgress(String userId) {
     return _progress.putIfAbsent(userId, UserProgress.empty);
@@ -222,14 +239,70 @@ class FakeProgressRepository implements ProgressRepository {
   }
 
   @override
+  Stream<UnitProgress> watchUnitProgress(String userId, String unitId) {
+    final key = _unitKey(userId, unitId);
+    final controller = _unitControllers.putIfAbsent(
+      key,
+      () => StreamController<UnitProgress>.broadcast(),
+    );
+    Future.microtask(() => controller.add(_getOrInitUnitProgress(userId, unitId)));
+    return controller.stream;
+  }
+
+  @override
   Future<LevelProgress> recordAptitudeTestResult({
     required String userId,
     required String levelId,
-    required bool passed,
+    required int correctCount,
+    required int totalCount,
+    required String transactionId,
   }) async {
+    final existing = _aptitudeTransactions[transactionId];
+    if (existing != null) return existing;
+
+    final passed = totalCount == 0 || (correctCount / totalCount) >= passingScoreRatio;
     final levelProgress = _getOrInitLevelProgress(userId, levelId);
-    final updated = levelProgress.copyWith(unlocked: passed);
+    final updated = levelProgress.copyWith(
+      unlocked: passed,
+      lastAttempt: LastAttempt(
+        correctCount: correctCount,
+        totalCount: totalCount,
+        passed: passed,
+        submittedAt: DateTime.now(),
+      ),
+    );
     _emitLevelProgress(userId, updated);
+    _aptitudeTransactions[transactionId] = updated;
+    return updated;
+  }
+
+  @override
+  Future<UnitProgress> recordUnitReviewResult({
+    required String userId,
+    required String unitId,
+    required int correctCount,
+    required int totalCount,
+    required String transactionId,
+  }) async {
+    final existing = _unitReviewTransactions[transactionId];
+    if (existing != null) return existing;
+
+    final passed = totalCount == 0 || (correctCount / totalCount) >= passingScoreRatio;
+    final scorePercent = totalCount == 0 ? 100 : ((correctCount * 100) / totalCount).round();
+    final unitProgress = _getOrInitUnitProgress(userId, unitId);
+    final updated = unitProgress.copyWith(
+      reviewPassed: unitProgress.reviewPassed || passed,
+      bestScorePercent:
+          scorePercent > unitProgress.bestScorePercent ? scorePercent : unitProgress.bestScorePercent,
+      lastAttempt: LastAttempt(
+        correctCount: correctCount,
+        totalCount: totalCount,
+        passed: passed,
+        submittedAt: DateTime.now(),
+      ),
+    );
+    _emitUnitProgress(userId, updated);
+    _unitReviewTransactions[transactionId] = updated;
     return updated;
   }
 

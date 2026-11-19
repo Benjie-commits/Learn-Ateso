@@ -310,7 +310,9 @@ void main() {
       final result = await repo.recordAptitudeTestResult(
         userId: userId,
         levelId: 'level_2',
-        passed: true,
+        correctCount: 8,
+        totalCount: 10,
+        transactionId: 't1',
       );
 
       expect(result.unlocked, isTrue);
@@ -323,10 +325,88 @@ void main() {
       final result = await repo.recordAptitudeTestResult(
         userId: userId,
         levelId: 'level_2',
-        passed: false,
+        correctCount: 3,
+        totalCount: 10,
+        transactionId: 't1',
       );
 
       expect(result.unlocked, isFalse);
+    });
+
+    test('recordAptitudeTestResult is idempotent for a repeated transactionId', () async {
+      final repo = FakeProgressRepository();
+
+      final first = await repo.recordAptitudeTestResult(
+        userId: userId,
+        levelId: 'level_2',
+        correctCount: 8,
+        totalCount: 10,
+        transactionId: 't1',
+      );
+      final second = await repo.recordAptitudeTestResult(
+        userId: userId,
+        levelId: 'level_2',
+        correctCount: 0,
+        totalCount: 10,
+        transactionId: 't1',
+      );
+
+      expect(second.unlocked, first.unlocked);
+      expect(second.lastAttempt!.correctCount, 8);
+    });
+
+    test('watchUnitProgress starts unreviewed', () async {
+      final repo = FakeProgressRepository();
+      final progress = await repo.watchUnitProgress(userId, 'unit_1').first;
+
+      expect(progress.reviewPassed, isFalse);
+      expect(progress.bestScorePercent, 0);
+    });
+
+    test('recordUnitReviewResult passes/fails against passingScoreRatio and is idempotent',
+        () async {
+      final repo = FakeProgressRepository();
+
+      final result = await repo.recordUnitReviewResult(
+        userId: userId,
+        unitId: 'unit_1',
+        correctCount: 9,
+        totalCount: 10,
+        transactionId: 'u1',
+      );
+      expect(result.reviewPassed, isTrue);
+      expect(result.bestScorePercent, 90);
+
+      final retried = await repo.recordUnitReviewResult(
+        userId: userId,
+        unitId: 'unit_1',
+        correctCount: 0,
+        totalCount: 10,
+        transactionId: 'u1',
+      );
+      expect(retried.bestScorePercent, 90);
+    });
+
+    test('a later lower-scoring unit review retake never revokes an earlier pass', () async {
+      final repo = FakeProgressRepository();
+      await repo.recordUnitReviewResult(
+        userId: userId,
+        unitId: 'unit_1',
+        correctCount: 9,
+        totalCount: 10,
+        transactionId: 'u1',
+      );
+
+      final retake = await repo.recordUnitReviewResult(
+        userId: userId,
+        unitId: 'unit_1',
+        correctCount: 2,
+        totalCount: 10,
+        transactionId: 'u2',
+      );
+
+      expect(retake.reviewPassed, isTrue);
+      expect(retake.bestScorePercent, 90);
     });
 
     test('recordMiniGameScore adds points and updates the leaderboard without touching streak',

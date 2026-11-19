@@ -36,6 +36,29 @@ class SkipTestResultArgs {
   final int totalCount;
 }
 
+class UnitReviewArgs {
+  const UnitReviewArgs({required this.unitId, required this.unitTitle});
+
+  final String unitId;
+  final String unitTitle;
+}
+
+class UnitReviewResultArgs {
+  const UnitReviewResultArgs({
+    required this.unitId,
+    required this.unitTitle,
+    required this.passed,
+    required this.correctCount,
+    required this.totalCount,
+  });
+
+  final String unitId;
+  final String unitTitle;
+  final bool passed;
+  final int correctCount;
+  final int totalCount;
+}
+
 /// Unscored practice (spec section 10: "Practise missed questions" and the
 /// separate flashcard-only mode) — carries the questions/items directly
 /// rather than IDs, since these are derived from an in-memory lesson

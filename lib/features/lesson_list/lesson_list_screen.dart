@@ -6,6 +6,7 @@ import '../../core/widgets/puzzle_image_reveal.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/level_list_provider.dart';
 import '../../providers/progress_provider.dart';
+import '../../models/unit_progress.dart';
 import '../../providers/quests_provider.dart';
 import '../../routing/route_args.dart';
 import '../village/village_theme.dart';
@@ -165,20 +166,37 @@ class _LessonListScreenState extends State<LessonListScreen> {
                   const SizedBox(height: 16),
                 ],
                 Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.explore_outlined),
+                      title: const Text('Pathways'),
+                      subtitle: const Text('Everyday & Healthcare Ateso — unlocks after Unit 8'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).pushNamed(Routes.pathways),
+                    ),
+                  ),
+                ),
+                Padding(
                   padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
                   child: Text(
                     'Beginner units',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
-                for (final group in unitGroups)
+                for (var i = 0; i < unitGroups.length; i++)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: _UnitCard(
-                      group: group,
-                      initiallyExpanded: group.unit.id == defaultOpenUnitId,
+                      group: unitGroups[i],
+                      initiallyExpanded: unitGroups[i].unit.id == defaultOpenUnitId,
+                      unitProgress: levelProvider.unitProgress(unitGroups[i].unit.id),
+                      nextUnitLabel: i + 1 < unitGroups.length
+                          ? 'Unit ${unitGroups[i + 1].unit.order} — ${unitGroups[i + 1].unit.title}'
+                          : null,
                     ),
                   ),
+                const SizedBox(height: 24),
               ],
             ),
     );
@@ -186,14 +204,22 @@ class _LessonListScreenState extends State<LessonListScreen> {
 }
 
 class _UnitCard extends StatelessWidget {
-  const _UnitCard({required this.group, required this.initiallyExpanded});
+  const _UnitCard({
+    required this.group,
+    required this.initiallyExpanded,
+    required this.unitProgress,
+    this.nextUnitLabel,
+  });
 
   final UnitGroup group;
   final bool initiallyExpanded;
+  final UnitProgress? unitProgress;
+  final String? nextUnitLabel;
 
   @override
   Widget build(BuildContext context) {
     final completedCount = group.rows.where((r) => r.completed).length;
+    final progressFraction = group.rows.isEmpty ? 0.0 : completedCount / group.rows.length;
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -204,10 +230,27 @@ class _UnitCard extends StatelessWidget {
           child: Text('${group.unit.order}'),
         ),
         title: Text('Unit ${group.unit.order} — ${group.unit.title}'),
-        subtitle: Text(
-          group.rows.isEmpty
-              ? 'No lessons yet — content gap, not hidden on purpose.'
-              : '$completedCount of ${group.rows.length} lessons · ${group.unit.description}',
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              group.rows.isEmpty
+                  ? 'No lessons yet — content gap, not hidden on purpose.'
+                  : '$completedCount of ${group.rows.length} lessons · ${group.unit.description}',
+            ),
+            if (group.rows.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: progressFraction,
+                  minHeight: 6,
+                  semanticsLabel: 'Unit progress',
+                  semanticsValue: '$completedCount of ${group.rows.length} lessons',
+                ),
+              ),
+            ],
+          ],
         ),
         children: [
           if (group.rows.isEmpty)
@@ -219,7 +262,13 @@ class _UnitCard extends StatelessWidget {
               ),
             )
           else
-            LessonTrail(rows: group.rows),
+            LessonTrail(
+              rows: group.rows,
+              unitId: group.unit.id,
+              unitTitle: group.unit.title,
+              reviewPassed: unitProgress?.reviewPassed ?? false,
+              nextUnitLabel: nextUnitLabel,
+            ),
         ],
       ),
     );

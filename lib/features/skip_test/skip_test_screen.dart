@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/constants/routes.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/report_issue_button.dart';
+import '../../data/local/local_attempt_draft_repository.dart';
 import '../../data/repositories/content_repository.dart';
 import '../../data/repositories/progress_repository.dart';
 import '../../models/aptitude_test.dart';
 import '../../providers/auth_provider.dart';
 import '../../routing/route_args.dart';
 import '../quiz/widgets/quiz_option_tile.dart';
+
+const _draftKind = 'skip_test';
 
 class SkipTestScreen extends StatefulWidget {
   const SkipTestScreen({super.key, required this.args});
@@ -25,40 +29,88 @@ class _SkipTestScreenState extends State<SkipTestScreen> {
   int _questionIndex = 0;
   final Map<int, int> _answers = {};
   bool _isSubmitting = false;
+  bool _submitFailed = false;
+  final _attemptId = const Uuid().v4();
 
   @override
   void initState() {
     super.initState();
-    context.read<ContentRepository>().getAptitudeTest(widget.args.levelId).then((test) {
-      if (mounted) setState(() => _test = test);
+    _load();
+  }
+
+  Future<void> _load() async {
+    final test = await context.read<ContentRepository>().getAptitudeTest(widget.args.levelId);
+    final userId = context.read<AuthProvider>().user!.id;
+    final draft = await context.read<LocalAttemptDraftRepository>().loadDraft(
+          kind: _draftKind,
+          subjectId: widget.args.levelId,
+          userId: userId,
+        );
+    if (!mounted) return;
+    setState(() {
+      _test = test;
+      if (draft != null) {
+        _answers.addAll(draft.answers);
+        _questionIndex = draft.questionIndex.clamp(0, test.questions.length - 1);
+      }
     });
   }
 
+  Future<void> _saveDraft() async {
+    final userId = context.read<AuthProvider>().user!.id;
+    await context.read<LocalAttemptDraftRepository>().saveDraft(
+          kind: _draftKind,
+          subjectId: widget.args.levelId,
+          userId: userId,
+          answers: _answers,
+          questionIndex: _questionIndex,
+        );
+  }
+
   Future<void> _finish() async {
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _submitFailed = false;
+    });
     final test = _test!;
     var correct = 0;
     for (var i = 0; i < test.questions.length; i++) {
       if (_answers[i] == test.questions[i].correctOptionIndex) correct++;
     }
-    final passed = correct >= test.passThreshold;
     final userId = context.read<AuthProvider>().user!.id;
-    await context.read<ProgressRepository>().recordAptitudeTestResult(
-          userId: userId,
+    try {
+      final updated = await context.read<ProgressRepository>().recordAptitudeTestResult(
+            userId: userId,
+            levelId: widget.args.levelId,
+            correctCount: correct,
+            totalCount: test.questions.length,
+            transactionId: _attemptId,
+          );
+      await context.read<LocalAttemptDraftRepository>().clearDraft(
+            kind: _draftKind,
+            subjectId: widget.args.levelId,
+            userId: userId,
+          );
+      if (!mounted) return;
+      Navigator.of(context).pushReplacementNamed(
+        Routes.skipTestResult,
+        arguments: SkipTestResultArgs(
           levelId: widget.args.levelId,
-          passed: passed,
-        );
-    if (!mounted) return;
-    Navigator.of(context).pushReplacementNamed(
-      Routes.skipTestResult,
-      arguments: SkipTestResultArgs(
-        levelId: widget.args.levelId,
-        levelName: widget.args.levelName,
-        passed: passed,
-        correctCount: correct,
-        totalCount: test.questions.length,
-      ),
-    );
+          levelName: widget.args.levelName,
+          passed: updated.unlocked,
+          correctCount: correct,
+          totalCount: test.questions.length,
+        ),
+      );
+    } catch (_) {
+      // The draft is left in place on failure so a retry doesn't lose the
+      // learner's answers.
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _submitFailed = true;
+      });
+    }
   }
 
   @override
@@ -103,11 +155,24 @@ class _SkipTestScreenState extends State<SkipTestScreen> {
                         // question here would let the test be gamed.
                         isCorrectAnswer: i == question.correctOptionIndex,
                         revealResult: false,
-                        onTap: () => setState(() => _answers[_questionIndex] = i),
+                        onTap: () {
+                          setState(() => _answers[_questionIndex] = i);
+                          _saveDraft();
+                        },
                       ),
                   ],
                 ),
               ),
+              if (_submitFailed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'Could not save your result. Check your connection and try '
+                    'again — your answers are still here.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
               PrimaryButton(
                 label: isLast ? 'Submit' : 'Next question',
                 isLoading: _isSubmitting,
@@ -118,6 +183,7 @@ class _SkipTestScreenState extends State<SkipTestScreen> {
                           _finish();
                         } else {
                           setState(() => _questionIndex++);
+                          _saveDraft();
                         }
                       },
               ),

@@ -2,6 +2,160 @@
 
 _Last updated: 2026-10-27_
 
+## Theme + trail audit pass (2026-11-13)
+
+Audited the Stage 1 theme and lesson trail against the follow-up spec and
+closed the gaps (tests only — **not re-verified on a device this pass**):
+
+- `AppSemanticColors` `ThemeExtension` (success/onSuccess/warning/onWarning,
+  light + dark; `context.semanticColors`). Added themes for filled/outlined/
+  text buttons, input focus/error borders, dialogs, bottom sheets, snackbars,
+  dividers, progress indicators, segmented buttons. Card color is now a token
+  (`surfaceContainerLowest`) instead of `Colors.white`.
+- Contrast test found light-mode cream-on-terracotta at ~3.2:1 (below AA);
+  light `tertiary` is now a deeper terracotta `#9C4F2E`. Brand terracotta is
+  unchanged in `AppPalette` and dark mode.
+- Trail: tapping a locked lesson/milestone now explains the prerequisite
+  (snackbar); node semantics include the lesson title; unit cards show a
+  progress bar; a completed unit previews the next one.
+- New tests: `test/core/theme/app_theme_test.dart` (AA contrast for 10 role
+  pairs x 2 themes, persistence across provider restarts, Light/Dark/System
+  switching incl. live device-brightness changes) and
+  `test/features/lesson_list/lesson_trail_test.dart`.
+- Not done: per-lesson topic illustrations (no verified art assets exist);
+  reduced-motion handling (`ExpansionTile` animation is not gated on it).
+- `test/widget_test.dart` fails unless run with `--dart-define=USE_FIREBASE=false`
+  (the app defaults to real Firebase, which the test never initialises).
+
+## Unit reviews + placement-test rework (2026-10-27, same session, continued further)
+
+Stage 3 of the redesign roadmap: `lib/models/unit.dart`'s own comment flagged
+"no separate progress model for a Unit yet" — this closes that gap.
+
+- **Unit reviews**: new `UnitProgress` model (`reviewPassed`,
+  `bestScorePercent`, `lastAttempt` snapshot) and
+  `ProgressRepository.watchUnitProgress`/`recordUnitReviewResult`
+  (idempotent via `transactionId`, same pattern as `recordLessonCompletion`;
+  a later lower-scoring retake never revokes an earlier pass). Review
+  questions are **assembled, not authored**: `buildUnitReviewQuestions`
+  (`lib/features/unit_review/unit_review_builder.dart`) pulls 2 existing quiz
+  questions from each lesson in the unit (capped at 12) via the content
+  repository's existing `getLessonContent` — no new content model, no new
+  Firestore collection for review *content*. New `UnitReviewScreen`/
+  `UnitReviewResultScreen`, hidden-until-submit like the skip test.
+- **Placement/skip test reworked** to match: `recordAptitudeTestResult` now
+  takes `correctCount`/`totalCount`/`transactionId` and grades against the
+  shared `passingScoreRatio` (0.8) instead of a separate raw-count
+  threshold, gained the same idempotency guard `recordLessonCompletion` has
+  (it had none before), and keeps a `lastAttempt` snapshot on
+  `LevelProgress` ("snapshot preservation").
+- **Draft/resume**: new `LocalAttemptDraftRepository` (SharedPreferences,
+  same style as `LocalDownloadRepository`) saves in-progress answers on
+  every tap and clears them on submit. Both the unit review and skip test
+  now survive being backed out of mid-attempt — or the app being killed
+  entirely — and resume at the exact question. Verified on-device: answered
+  through Question 2/6, force-relaunched the app via a fresh `flutter run`,
+  reopened the review, and it resumed at Question 2/6 with the first
+  answer intact.
+- **Lesson trail hook**: `LessonTrail`'s end-of-unit milestone is now
+  tappable once every lesson is done — "tap to take the unit review" — and
+  shows a distinct "Unit review passed ✓" state once passed, instead of the
+  previous static "Unit complete" text.
+- **Pathway unlock scaffolding**: new `Pathway` model + `kPathways`
+  (Everyday, Healthcare) and a `PathwaysScreen`, locked until Unit 8's
+  review is passed (`isPathwayUnlocked`, a pure function, unit-tested
+  directly). No Everyday/Healthcare lesson content exists anywhere in this
+  repo, so the unlocked state shows an honest "no lessons yet — content
+  gap" message rather than inventing any — same tone as the existing empty
+  "Introducing yourself" unit. Reachable via a new "Pathways" card at the
+  top of the lesson list.
+- New `firestore.rules` block for `users/{uid}/unitProgress/{document=**}`
+  (owner read/write, same pattern as `levelProgress`) — **needs
+  `firebase deploy --only firestore:rules` from the user**, same recurring
+  deploy-blocker pattern as every other Firestore change this session.
+- **Found and fixed a real pre-existing bug while verifying this live**:
+  `SkipTestScreen`/`UnitReviewScreen`'s submit handler had no error
+  handling at all (same bug class already fixed once this session for
+  `lesson_complete_screen.dart`). Reproduced it live — the undeployed
+  `unitProgress` rule caused a genuine `PERMISSION_DENIED`, and with no
+  catch, the screen hung on a spinner forever. Fixed both screens with the
+  same try/catch + "Could not save your result... your answers are still
+  here" pattern already established in `lesson_complete_screen.dart`, with
+  the draft deliberately left in place on failure so retrying doesn't lose
+  answers. Verified on-device: reproduced the hang, confirmed the fix turns
+  it into a clean, recoverable error with the draft intact.
+- Verified on-device end-to-end against the real Firebase backend: created
+  a real account, completed all 3 lessons of Unit 1 (6/6 each), watched the
+  milestone become tappable with the correct copy, opened the unit review
+  (6 assembled questions, 2 per lesson, hidden-until-submit), answered
+  through to the end, submitted, and hit the documented-and-expected
+  `PERMISSION_DENIED` (rules not yet deployed) — confirmed as a clean error
+  screen rather than a hang. Pathways screen verified locked pre-Unit-8;
+  the unlock *rule* itself is unit-tested rather than click-through
+  verified, since clearing 29 real lessons to reach Unit 8 in one session
+  isn't practical — documented honestly rather than claimed as fully
+  manually verified.
+- 111 tests passing (101 + 10 new: `buildUnitReviewQuestions` assembly/cap/
+  empty-unit, `LocalAttemptDraftRepository` save/load/clear/isolation,
+  `isPathwayUnlocked`, plus reworked/idempotent aptitude-test and new
+  unit-review-result tests across both backends), analyzer clean.
+
+## Username uniqueness (2026-10-27, same session, continued further)
+
+Spec section 12: "allow 3-20 characters using letters, numbers, and
+underscores. Enforce case-insensitive uniqueness on the backend... Keep
+display name separate from private internal account ID. Changing a username
+updates the visible name across Profile and the leaderboard without changing
+the account ID." Implemented across both backends:
+
+- New `lib/core/username_validation.dart` — the `3-20 chars, letters/numbers/
+  underscores` shape regex plus a small reserved-word blocklist (admin,
+  support, official, ateso, ...) for "block abusive/impersonating usernames."
+  No slur/profanity list is included — that needs a maintained, reviewed
+  word list, not one invented for this pass; flagged rather than silently
+  assumed covered.
+- `AuthRepository` gained `changeUsername(String newUsername)`. Both
+  `FakeAuthRepository` (in-memory `lowercased-name -> uid` map) and
+  `FirebaseAuthRepository` (new top-level `usernames/{lowercasedName}`
+  Firestore collection holding just `{uid}`) now claim a username on
+  `signUp`/`upgradeGuestToFullAccount` and release+reclaim it on
+  `changeUsername`, throwing if the shape is invalid or the name is already
+  held by someone else. Documented in code as a practical check-then-claim,
+  not a cross-document atomic guarantee — there's a narrow race window on
+  simultaneous signups for the same name, acceptable at this app's scale.
+- `firestore.rules` gained a `usernames/{usernameId}` match block (public
+  read so availability can be checked pre-signup; write/delete restricted to
+  the uid the doc names) — **needs `firebase deploy --only firestore:rules`
+  from the user**, alongside the still-undeployed `contentReports` and
+  `rewardTransactions` rules from earlier this session. Three rules changes
+  are now pending one deploy.
+- UI: `signup_screen.dart` and `guest_upgrade_screen.dart`'s "Name" field is
+  now labeled "Username" with the shape validator wired in. Profile's
+  `_IdentityHeader` (village_view.dart) makes the username tappable (pencil
+  icon) for non-guest users, opening a new `username_editor.dart` dialog
+  that calls `AuthProvider.changeUsername` and surfaces shape/uniqueness
+  errors inline.
+- 90 tests passing (83 + 7 new: shape rejection, case-insensitive collision,
+  and changeUsername claim/release across both the fake and Firestore
+  implementations), analyzer clean.
+- **Found and fixed a third real pre-existing bug** while verifying this on
+  real Firebase: a freshly signed-up user's Profile showed a blank username
+  instead of the one they just typed. Root cause: `AuthProvider.signUp`
+  relied on the `authStateChanges` stream to populate `_user`, but that
+  stream's Firestore-hydration read can land before `signUp`'s own
+  `users/{uid}` doc write (containing `name`) has been committed — a race,
+  not a deploy issue. Same class of bug already fixed for
+  `upgradeGuestToFullAccount` earlier this session; fixed the same way:
+  `AuthProvider.signUp` now assigns `_user` directly from the repository's
+  return value (built from the name just passed in) instead of waiting on
+  the stream. Verified on real Firebase: reproduced the blank-username bug
+  live, confirmed the fix, then exercised the full loop end-to-end —
+  signup with a new username, change-username dialog (prefilled, saves,
+  updates Profile live), and re-signup with the now-released old username
+  succeeding while the rules correctly reject collisions — no
+  `PERMISSION_DENIED` anywhere, confirming the deployed `usernames` rule
+  works.
+
 ## Rewards-ledger idempotency (2026-10-27, same session, continued further)
 
 Spec section 10: "every reward transaction must have a unique, stable ID and

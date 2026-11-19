@@ -12,6 +12,7 @@ import 'data/firebase/firebase_auth_repository.dart';
 import 'data/firebase/firestore_content_report_repository.dart';
 import 'data/firebase/firestore_content_repository.dart';
 import 'data/firebase/firestore_progress_repository.dart';
+import 'data/local/local_attempt_draft_repository.dart';
 import 'data/local/local_download_repository.dart';
 import 'data/repositories/auth_repository.dart';
 import 'data/repositories/content_report_repository.dart';
@@ -44,6 +45,9 @@ class LearnAtesoApp extends StatelessWidget {
       providers: [
         Provider<DownloadRepository>(
           create: (_) => LocalDownloadRepository(),
+        ),
+        Provider<LocalAttemptDraftRepository>(
+          create: (_) => LocalAttemptDraftRepository(),
         ),
         Provider<ContentRepository>(
           create: (context) => CachedContentRepository(

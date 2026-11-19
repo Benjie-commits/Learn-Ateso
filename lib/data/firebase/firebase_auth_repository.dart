@@ -17,6 +17,32 @@ class FirebaseAuthRepository implements AuthRepository {
   DocumentReference<Map<String, dynamic>> _userDoc(String uid) =>
       _firestore.collection(FirestorePaths.users).doc(uid);
 
+  DocumentReference<Map<String, dynamic>> _usernameDoc(String username) =>
+      _firestore.collection(FirestorePaths.usernames).doc(username.toLowerCase());
+
+  /// Practical check-then-claim, not a cross-system atomic guarantee: the
+  /// shape/availability check happens before any Firebase Auth account
+  /// exists, and the actual `usernames/{lower}` doc write happens after —
+  /// Firebase Auth user creation and this Firestore claim aren't one atomic
+  /// operation, so there's a narrow race window if two signups for the same
+  /// username land at nearly the same moment. Acceptable for this app's
+  /// realistic scale; flagged rather than silently assumed airtight.
+  Future<void> _claimUsername(String username, String uid) async {
+    final shapeError = validateUsernameShape(username);
+    if (shapeError != null) throw StateError(shapeError);
+    final doc = _usernameDoc(username);
+    final existing = await doc.get();
+    final holder = existing.data()?['uid'] as String?;
+    if (holder != null && holder != uid) {
+      throw StateError('That username is already taken');
+    }
+    await doc.set({'uid': uid});
+  }
+
+  Future<void> _releaseUsername(String username) async {
+    await _usernameDoc(username).delete();
+  }
+
   AppUser _mapUser(fb_auth.User user, {required bool isGuest}) {
     return AppUser(
       id: user.uid,
@@ -75,12 +101,19 @@ class FirebaseAuthRepository implements AuthRepository {
     required String email,
     required String password,
   }) async {
+    final shapeError = validateUsernameShape(name);
+    if (shapeError != null) throw StateError(shapeError);
+    if ((await _usernameDoc(name).get()).data() != null) {
+      throw StateError('That username is already taken');
+    }
+
     final credential = await _auth.createUserWithEmailAndPassword(
       email: email,
       password: password,
     );
     final user = credential.user!;
     await user.updateDisplayName(name);
+    await _claimUsername(name, user.uid);
     await _userDoc(user.uid).set({
       'name': name,
       'email': email,
@@ -110,6 +143,12 @@ class FirebaseAuthRepository implements AuthRepository {
     if (guest == null || !guest.isAnonymous) {
       throw StateError('No guest session to upgrade');
     }
+    final shapeError = validateUsernameShape(name);
+    if (shapeError != null) throw StateError(shapeError);
+    if ((await _usernameDoc(name).get()).data() != null) {
+      throw StateError('That username is already taken');
+    }
+
     // linkWithCredential preserves the anonymous UID, which is what carries
     // the guest's existing progress documents over to the full account.
     final fbCredential = fb_auth.EmailAuthProvider.credential(
@@ -119,6 +158,7 @@ class FirebaseAuthRepository implements AuthRepository {
     final linked = await guest.linkWithCredential(fbCredential);
     final user = linked.user!;
     await user.updateDisplayName(name);
+    await _claimUsername(name, user.uid);
     await _userDoc(user.uid).set({
       'name': name,
       'email': email,
@@ -140,6 +180,22 @@ class FirebaseAuthRepository implements AuthRepository {
       throw StateError('No signed-in user');
     }
     await _userDoc(user.uid).set({'avatarId': avatarId}, SetOptions(merge: true));
+    return _hydrateUser(user);
+  }
+
+  @override
+  Future<AppUser> changeUsername(String newUsername) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('No signed-in user');
+    }
+    final current = await _hydrateUser(user);
+    await _claimUsername(newUsername, user.uid);
+    if (current.name.isNotEmpty) {
+      await _releaseUsername(current.name);
+    }
+    await user.updateDisplayName(newUsername);
+    await _userDoc(user.uid).set({'name': newUsername}, SetOptions(merge: true));
     return _hydrateUser(user);
   }
 }

@@ -16,7 +16,7 @@ void main() {
       final guest = await repo.signInAnonymously();
 
       final upgraded = await repo.upgradeGuestToFullAccount(
-        name: 'Test User',
+        name: 'test_user',
         email: 'test@example.com',
         password: 'password123',
       );
@@ -30,7 +30,7 @@ void main() {
       final repo = FakeAuthRepository();
       expect(
         () => repo.upgradeGuestToFullAccount(
-          name: 'x',
+          name: 'xyz_user',
           email: 'x@example.com',
           password: 'password123',
         ),
@@ -40,7 +40,7 @@ void main() {
 
     test('logIn rejects wrong password', () async {
       final repo = FakeAuthRepository();
-      await repo.signUp(name: 'A', email: 'a@example.com', password: 'correct');
+      await repo.signUp(name: 'aaa', email: 'a@example.com', password: 'correct');
 
       expect(
         () => repo.logIn(email: 'a@example.com', password: 'wrong'),
@@ -61,6 +61,40 @@ void main() {
     test('updateAvatar throws when there is no signed-in user', () async {
       final repo = FakeAuthRepository();
       expect(() => repo.updateAvatar('leaf'), throwsStateError);
+    });
+
+    test('signUp rejects an invalid username shape', () async {
+      final repo = FakeAuthRepository();
+      expect(
+        () => repo.signUp(name: 'a b', email: 'a@example.com', password: 'password123'),
+        throwsStateError,
+      );
+    });
+
+    test('signUp rejects a username already taken, case-insensitively', () async {
+      final repo = FakeAuthRepository();
+      await repo.signUp(name: 'ateso_learner', email: 'a@example.com', password: 'password123');
+
+      expect(
+        () => repo.signUp(name: 'Ateso_Learner', email: 'b@example.com', password: 'password123'),
+        throwsStateError,
+      );
+    });
+
+    test('changeUsername claims the new name and releases the old one', () async {
+      final repo = FakeAuthRepository();
+      await repo.signUp(name: 'old_name', email: 'a@example.com', password: 'password123');
+
+      final updated = await repo.changeUsername('new_name');
+      expect(updated.name, 'new_name');
+
+      // The old name is free again.
+      await repo.signUp(name: 'old_name', email: 'b@example.com', password: 'password123');
+    });
+
+    test('changeUsername throws when there is no signed-in user', () async {
+      final repo = FakeAuthRepository();
+      expect(() => repo.changeUsername('someone'), throwsStateError);
     });
   });
 }

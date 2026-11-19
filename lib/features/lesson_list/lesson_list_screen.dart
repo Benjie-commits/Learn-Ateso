@@ -225,6 +225,8 @@ class _UnitCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         initiallyExpanded: initiallyExpanded,
+        expansionAnimationStyle:
+            MediaQuery.disableAnimationsOf(context) ? AnimationStyle.noAnimation : null,
         leading: CircleAvatar(
           backgroundColor: Theme.of(context).colorScheme.secondary.withValues(alpha: 0.3),
           child: Text('${group.unit.order}'),

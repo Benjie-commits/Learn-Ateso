@@ -40,12 +40,13 @@ class _UnitReviewScreenState extends State<UnitReviewScreen> {
   }
 
   Future<void> _load() async {
+    final drafts = context.read<LocalAttemptDraftRepository>();
+    final userId = context.read<AuthProvider>().user!.id;
     final questions = await buildUnitReviewQuestions(
       context.read<ContentRepository>(),
       widget.args.unitId,
     );
-    final userId = context.read<AuthProvider>().user!.id;
-    final draft = await context.read<LocalAttemptDraftRepository>().loadDraft(
+    final draft = await drafts.loadDraft(
           kind: _draftKind,
           subjectId: widget.args.unitId,
           userId: userId,
@@ -82,6 +83,7 @@ class _UnitReviewScreenState extends State<UnitReviewScreen> {
       if (_answers[i] == questions[i].correctOptionIndex) correct++;
     }
     final userId = context.read<AuthProvider>().user!.id;
+    final drafts = context.read<LocalAttemptDraftRepository>();
     try {
       await context.read<ProgressRepository>().recordUnitReviewResult(
             userId: userId,
@@ -90,7 +92,7 @@ class _UnitReviewScreenState extends State<UnitReviewScreen> {
             totalCount: questions.length,
             transactionId: _attemptId,
           );
-      await context.read<LocalAttemptDraftRepository>().clearDraft(
+      await drafts.clearDraft(
             kind: _draftKind,
             subjectId: widget.args.unitId,
             userId: userId,

@@ -39,9 +39,10 @@ class _SkipTestScreenState extends State<SkipTestScreen> {
   }
 
   Future<void> _load() async {
-    final test = await context.read<ContentRepository>().getAptitudeTest(widget.args.levelId);
+    final drafts = context.read<LocalAttemptDraftRepository>();
     final userId = context.read<AuthProvider>().user!.id;
-    final draft = await context.read<LocalAttemptDraftRepository>().loadDraft(
+    final test = await context.read<ContentRepository>().getAptitudeTest(widget.args.levelId);
+    final draft = await drafts.loadDraft(
           kind: _draftKind,
           subjectId: widget.args.levelId,
           userId: userId,
@@ -78,6 +79,7 @@ class _SkipTestScreenState extends State<SkipTestScreen> {
       if (_answers[i] == test.questions[i].correctOptionIndex) correct++;
     }
     final userId = context.read<AuthProvider>().user!.id;
+    final drafts = context.read<LocalAttemptDraftRepository>();
     try {
       final updated = await context.read<ProgressRepository>().recordAptitudeTestResult(
             userId: userId,
@@ -86,7 +88,7 @@ class _SkipTestScreenState extends State<SkipTestScreen> {
             totalCount: test.questions.length,
             transactionId: _attemptId,
           );
-      await context.read<LocalAttemptDraftRepository>().clearDraft(
+      await drafts.clearDraft(
             kind: _draftKind,
             subjectId: widget.args.levelId,
             userId: userId,
